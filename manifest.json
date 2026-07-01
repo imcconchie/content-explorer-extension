@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Yahoo Content Guide",
-  "version": "0.20.0",
-  "description": "Get more context on what you're reading, watching or listening to. Yahoo Guide surfaces related coverage and alternative perspectives, connecting you to the Yahoo community. You can also ask Yahoo Scout for more information — all drawn from Yahoo's content and publisher network.",
+  "name": "Yahoo Everywhere",
+  "short_name": "Yahoo Everywhere",
+  "version": "0.1.0",
+  "description": "Yahoo, wherever you browse. Related coverage and paywall-aware alternatives on every article, Finance / Sports / News tiles on Yahoo pages, Scout AI in your side panel, and an opt-in Yahoo dashboard for New Tab.",
   "minimum_chrome_version": "114",
   "permissions": ["scripting", "sidePanel", "tabs", "storage", "declarativeNetRequestWithHostAccess"],
   "host_permissions": ["<all_urls>"],
