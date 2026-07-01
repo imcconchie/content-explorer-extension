@@ -2372,7 +2372,6 @@ function fetchOgThumbnails() {
 // (A1/A3/A1S on .yahoo.com) flow automatically.
 
 const SCOUT = {
-  chatUrl: "https://scout.yahoo.com/api/v1/chat?fr=sct",
   fallbackUrl(query) {
     return `https://scout.yahoo.com/chat?q=${encodeURIComponent(query)}&fr=konchYSG&fr2=konchYSGP`;
   },
@@ -2545,49 +2544,63 @@ function mintScoutIds() {
   };
 }
 
-async function scoutStreamChat(chatId, msgId, query, handlers, signal) {
-  const res = await fetch(SCOUT.chatUrl, {
-    method: "POST",
-    credentials: "include",
-    signal,
-    headers: {
-      "accept": "*/*",
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      id: chatId,
-      message: {
-        id: msgId,
-        role: "user",
-        parts: [{ type: "text", text: query }],
-      },
-      body: {},
-      trigger: "submit-message",
-    }),
-  });
-  if (!res.ok) throw new Error(`/api/v1/chat HTTP ${res.status}`);
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let idx;
-    while ((idx = buffer.indexOf("\n\n")) !== -1) {
-      const frame = buffer.slice(0, idx);
-      buffer = buffer.slice(idx + 2);
-      const dataLine = frame.split("\n").find(l => l.startsWith("data: "));
-      if (!dataLine) continue;
-      const payload = dataLine.slice(6);
-      if (payload === "[DONE]") { handlers.done && handlers.done(); return; }
-      try {
-        const evt = JSON.parse(payload);
-        handlers.event && handlers.event(evt);
-      } catch { /* skip malformed */ }
+// Streams a Scout answer via the background service worker's MAIN-world
+// bridge (see SCOUT_MAINWORLD.md). The fetch to /api/v1/chat is issued
+// from a hidden scout.yahoo.com tab's own realm because Envoy edge
+// rejects direct extension fetches. Raw SSE chunks arrive over
+// chrome.runtime.Port; parsing is done here so the frame protocol
+// stays local to this file.
+function scoutStreamChat(chatId, msgId, query, handlers, signal) {
+  return new Promise((resolve, reject) => {
+    const port = chrome.runtime.connect({ name: "scout-stream" });
+    let buffer = "";
+    let settled = false;
+    const settle = (fn) => { if (settled) return; settled = true; try { port.disconnect(); } catch {} fn(); };
+
+    const onAbort = () => settle(() => reject(new DOMException("aborted", "AbortError")));
+    if (signal) {
+      if (signal.aborted) { onAbort(); return; }
+      signal.addEventListener("abort", onAbort, { once: true });
     }
-  }
-  handlers.done && handlers.done();
+
+    port.onMessage.addListener((msg) => {
+      if (!msg || typeof msg !== "object") return;
+      if (msg.type === "chunk" && typeof msg.text === "string") {
+        buffer += msg.text;
+        let idx;
+        while ((idx = buffer.indexOf("\n\n")) !== -1) {
+          const frame = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          const dataLine = frame.split("\n").find((l) => l.startsWith("data: "));
+          if (!dataLine) continue;
+          const payload = dataLine.slice(6);
+          if (payload === "[DONE]") {
+            handlers.done && handlers.done();
+            settle(resolve);
+            return;
+          }
+          try {
+            const evt = JSON.parse(payload);
+            handlers.event && handlers.event(evt);
+          } catch { /* skip malformed */ }
+        }
+      } else if (msg.type === "done") {
+        handlers.done && handlers.done();
+        settle(resolve);
+      } else if (msg.type === "error") {
+        const label = msg.status ? `/api/v1/chat HTTP ${msg.status}` : (msg.message || "scout bridge error");
+        settle(() => reject(new Error(label)));
+      }
+    });
+
+    port.onDisconnect.addListener(() => {
+      // Only surface a disconnect as an error if we haven't already settled
+      // (streams that end cleanly will have already called resolve).
+      settle(() => reject(new Error("scout bridge disconnected")));
+    });
+
+    port.postMessage({ type: "start", chatId, msgId, query });
+  });
 }
 
 // Minimal markdown renderer for Scout's output format:

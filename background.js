@@ -1302,3 +1302,167 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return true;
   }
 });
+
+// --- Scout MAIN-world bridge ---
+// Streams Scout inline responses via a hidden scout.yahoo.com tab so the
+// /api/v1/chat POST originates from Scout's own JS realm — the Envoy
+// edge rejects direct extension fetches. See SCOUT_MAINWORLD.md.
+
+const SCOUT_BRIDGE_READY_TIMEOUT_MS = 8000;
+const SCOUT_TAB_IDLE_TTL_MS = 5 * 60 * 1000;
+
+// requestId -> port that owns this in-flight streaming request
+const scoutActiveRequests = new Map();
+// tabId -> true once scout-bridge.js has reported the MAIN-world script is live
+const scoutBridgeReady = new Map();
+// tabId -> true if WE created the tab (so we know we may close it later)
+const scoutTabCreatedByUs = new Map();
+// tabId -> resolvers waiting for readiness (drained on ready or timeout)
+const scoutReadyWaiters = new Map();
+let scoutIdleTimer = null;
+
+function scheduleScoutIdleClose() {
+  if (scoutIdleTimer) clearTimeout(scoutIdleTimer);
+  scoutIdleTimer = setTimeout(() => {
+    for (const [tabId, createdByUs] of scoutTabCreatedByUs) {
+      if (createdByUs) chrome.tabs.remove(tabId).catch(() => {});
+    }
+  }, SCOUT_TAB_IDLE_TTL_MS);
+}
+
+async function ensureScoutTab() {
+  // Reuse any existing scout.yahoo.com tab first (real or ours).
+  for (const tabId of scoutBridgeReady.keys()) {
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      if (tab.url && tab.url.startsWith("https://scout.yahoo.com/")) return tabId;
+    } catch (_) {
+      scoutBridgeReady.delete(tabId);
+      scoutTabCreatedByUs.delete(tabId);
+    }
+  }
+  const [existing] = await chrome.tabs.query({ url: "https://scout.yahoo.com/*" });
+  if (existing) return existing.id;
+  const tab = await chrome.tabs.create({
+    url: "https://scout.yahoo.com/",
+    active: false,
+    pinned: true,
+  });
+  scoutTabCreatedByUs.set(tab.id, true);
+  return tab.id;
+}
+
+function awaitBridgeReady(tabId) {
+  if (scoutBridgeReady.get(tabId)) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const waiters = scoutReadyWaiters.get(tabId) || [];
+    const timer = setTimeout(() => {
+      const list = scoutReadyWaiters.get(tabId);
+      if (list) scoutReadyWaiters.set(tabId, list.filter((w) => w.resolve !== resolve));
+      reject(new Error(`scout-bridge not ready on tab ${tabId} within ${SCOUT_BRIDGE_READY_TIMEOUT_MS}ms`));
+    }, SCOUT_BRIDGE_READY_TIMEOUT_MS);
+    waiters.push({ resolve: () => { clearTimeout(timer); resolve(); }, reject });
+    scoutReadyWaiters.set(tabId, waiters);
+  });
+}
+
+function markBridgeReady(tabId) {
+  scoutBridgeReady.set(tabId, true);
+  const waiters = scoutReadyWaiters.get(tabId);
+  if (waiters) {
+    scoutReadyWaiters.delete(tabId);
+    for (const w of waiters) w.resolve();
+  }
+}
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  scoutBridgeReady.delete(tabId);
+  scoutTabCreatedByUs.delete(tabId);
+  const waiters = scoutReadyWaiters.get(tabId);
+  if (waiters) {
+    scoutReadyWaiters.delete(tabId);
+    for (const w of waiters) w.reject(new Error("scout tab closed"));
+  }
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.url && !changeInfo.url.startsWith("https://scout.yahoo.com/")) {
+    scoutBridgeReady.delete(tabId);
+  }
+});
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "scout-stream") return;
+
+  port.onMessage.addListener(async (msg) => {
+    if (!msg || msg.type !== "start") return;
+    const { chatId, msgId, query } = msg;
+    if (!chatId || !msgId || typeof query !== "string") {
+      port.postMessage({ type: "error", message: "invalid start payload" });
+      return;
+    }
+    let tabId;
+    try {
+      tabId = await ensureScoutTab();
+      await awaitBridgeReady(tabId);
+    } catch (err) {
+      port.postMessage({ type: "error", message: String(err) });
+      return;
+    }
+    const requestId = crypto.randomUUID();
+    scoutActiveRequests.set(requestId, port);
+    scheduleScoutIdleClose();
+    chrome.tabs.sendMessage(tabId, {
+      type: "scout-bridge-request",
+      requestId,
+      chatId,
+      msgId,
+      query,
+    }).catch((err) => {
+      scoutActiveRequests.delete(requestId);
+      port.postMessage({ type: "error", message: String(err) });
+    });
+  });
+
+  port.onDisconnect.addListener(() => {
+    for (const [rid, p] of scoutActiveRequests) {
+      if (p === port) scoutActiveRequests.delete(rid);
+    }
+  });
+});
+
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (!msg || typeof msg !== "object") return;
+
+  if (msg.type === "scout-inject-mainworld" && sender.tab) {
+    chrome.scripting.executeScript({
+      target: { tabId: sender.tab.id },
+      world: "MAIN",
+      files: ["injected/scout-mainworld.js"],
+    }).catch((err) => {
+      console.error("scout-mainworld inject failed", err);
+    });
+    return;
+  }
+
+  if (msg.type === "scout-bridge-ready" && sender.tab) {
+    markBridgeReady(sender.tab.id);
+    return;
+  }
+
+  if (msg.type === "scout-bridge-chunk" || msg.type === "scout-bridge-done" || msg.type === "scout-bridge-error") {
+    const port = scoutActiveRequests.get(msg.requestId);
+    if (!port) return;
+    if (msg.type === "scout-bridge-chunk") {
+      port.postMessage({ type: "chunk", text: msg.text });
+    } else if (msg.type === "scout-bridge-done") {
+      port.postMessage({ type: "done" });
+      scoutActiveRequests.delete(msg.requestId);
+    } else {
+      port.postMessage({ type: "error", status: msg.status, message: msg.message });
+      scoutActiveRequests.delete(msg.requestId);
+    }
+    scheduleScoutIdleClose();
+  }
+});
+

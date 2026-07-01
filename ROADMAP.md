@@ -9,7 +9,7 @@ Related documents:
 
 ## Now (in progress)
 
-- **`phase-0-investigation`** — both research tracks landed. Waiting on Iain for two decisions: (1) Search API v3 proxy vs. defer vs. push-for-direct; (2) Scout fix path (server-side ask, MAIN-world injection, HAR diff, or ship-with-inline-disabled).
+- **`phase-0-investigation`** — research complete; **Scout MAIN-world workaround implemented, awaiting Iain manual test in Chrome**. Search API v3 proxy vs. defer decision still pending Iain (see Open Questions).
 
 ## Shipped
 
@@ -23,7 +23,7 @@ Phase 0 deliverables (on `phase-0-investigation`, not yet merged to `main`):
 
 ## Known issues / notable failures
 
-- **Scout inline streaming — broken since 2026-05-22.** Any script-initiated POST to `/api/v1/chat?fr=sct` returns 403 with empty body from Envoy edge `sidekick--mtls-production-usw2.search-aws-sidekick-prod`, even from Scout's own tab console with byte-identical session/cookies/headers. Two Scout-side changes shipped together: (a) old `next-action` hash retired, replacement is a stub — chat IDs now minted client-side; (b) edge middleware appears to gate on user activation / transport-layer signal. Full analysis in `SCOUT_FAILURE.md`. Not yet filed — drafts in `SCOUT_OUTREACH.md`. Workaround: Scout link opens in a new tab via `SCOUT.fallbackUrl(query)`.
+- **Scout inline streaming — MAIN-world workaround implemented, awaiting Iain manual verification.** Original break analysis in `SCOUT_FAILURE.md`; fix design in `SCOUT_MAINWORLD.md`. Implementation lands the Scout chat POST inside a hidden `scout.yahoo.com` tab's own JS realm via `chrome.scripting.executeScript({world: "MAIN"})`, on the hypothesis that Envoy edge gates on user-activation / transport-layer state that only genuine Scout-tab-originated fetches have. Bridge topology: side panel `chrome.runtime.Port` → SW → `chrome.tabs.sendMessage` → `injected/scout-bridge.js` (ISOLATED) → `window.postMessage` → `injected/scout-mainworld.js` (MAIN). Existing `SCOUT.fallbackUrl(query)` new-tab path stays as automatic error fallback. Outreach drafts in `SCOUT_OUTREACH.md` still worth sending — MAIN-world may not be the intended integration path even if it works.
 - **Search API v3 cannot be called directly from the extension.** OAuth2 credentials can't ship in the bundle; Confluence explicitly directs client-side would-be callers to the Search L7 team. This contradicts the approved plan's "no backend service" rule for v1. Three options documented in `SEARCH_API.md#impact-on-plan`; recommendation is **A — add a thin Yahoo-hosted search proxy in Phase 2**, at much smaller scope than the Bedrock backend we already ruled out. Decision pending Iain.
 - **Correction to plan input:** Lens's Shopping fetcher does NOT fall back to DDG (my exploration agent had that wrong). It generates direct Amazon / Walmart / Target search URLs. Lens punted on true Yahoo Shopping search entirely. No Phase change needed, but the plan's `SHOPPING` framing should not assume there's a Yahoo Shopping precedent to lean on.
 - **Uncommitted v0.20.0.2 refactor upstream.** Iain's local `~/Documents/DEV/yahoo-content-guide` has uncommitted changes (client-side UUIDv7 minting, minimal Scout body, `Sec-Fetch-*` DNR rules) that migrate Scout to the new one-step flow. Still 403s. `yahoo-everywhere` was cloned from `d8f9be7 v0.20.0` and doesn't have these changes yet — bring them forward as part of whichever Scout fix path we choose (unless we ship with inline disabled, in which case we don't need them).
