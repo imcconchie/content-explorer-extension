@@ -9,18 +9,20 @@ Related documents:
 
 ## Now (in progress)
 
-- **`main` — repo initialization.** Cloned from `yahoo-content-guide@d8f9be7`. First commit renames to Yahoo Everywhere, resets version to `0.1.0`, adds this file + `CHANGELOG.md`.
-- **`phase-0-investigation` — not yet branched.** Two research agents will run in parallel:
-  - Search API investigation (dispatched, running in background).
-  - Scout inline root cause — gated on Iain's briefing about the current failure mode; not yet dispatched.
+- **`phase-0-investigation`** — Search API report landed as `SEARCH_API.md` (see "Known issues" for the architectural tension it surfaced). Scout inline root-cause agent still gated on Iain's briefing.
 
 ## Shipped
 
-_None yet — pre-v0.1.0._
+_No versioned releases yet — pre-v0.1.0._
+
+Phase 0 partial deliverables (on `phase-0-investigation`, not yet merged to `main`):
+- `SEARCH_API.md` — Yahoo Search API v3 identified as the target. Contact `skirk` in Consumer Search Core, precedent APIGTWY-976 (Orion iOS).
 
 ## Known issues / notable failures
 
 - **Scout inline streaming is broken** in the forked shell. Root cause pending Iain's briefing + Phase 0 diagnosis. Not filed. Workaround: Scout link opens in a new tab; users lose the inline streaming experience.
+- **Search API v3 cannot be called directly from the extension.** OAuth2 credentials can't ship in the bundle; Confluence explicitly directs client-side would-be callers to the Search L7 team. This contradicts the approved plan's "no backend service" rule for v1. Three options documented in `SEARCH_API.md#impact-on-plan`; recommendation is **A — add a thin Yahoo-hosted search proxy in Phase 2**, at much smaller scope than the Bedrock backend we already ruled out. Decision pending Iain.
+- **Correction to plan input:** Lens's Shopping fetcher does NOT fall back to DDG (my exploration agent had that wrong). It generates direct Amazon / Walmart / Target search URLs. Lens punted on true Yahoo Shopping search entirely. No Phase change needed, but the plan's `SHOPPING` framing should not assume there's a Yahoo Shopping precedent to lean on.
 
 ## Deferred (post-v1)
 
@@ -39,7 +41,7 @@ Post-v1 candidates to revisit if the extension gets traction:
 
 ## Open questions
 
-- **Official Yahoo Search API** — does one exist for consumer extensions? Phase 0 investigation in flight. Fallbacks: continue SRP scraping, license Bing, or partner with DDG.
+- **Search API v2 / proxy decision** — Search API v3 exists (see `SEARCH_API.md`) but needs a Yahoo-hosted proxy. Iain to decide: (A) add the thin proxy in Phase 2, (B) stay on SRP scraping for v1 and defer, or (C) push Search L7 for extension-direct access.
 - **Scout inline breakage — root cause unknown.** Likely a rotated `next-action` hash (matches the ScoutMenu failure pattern from `konch/ScoutMenu/ScoutClient.swift`), but pending Iain's briefing.
 - **Homepage 3.1.4 coexistence & migration** — clean replacement (coordinate with Curtis Holland's team to sunset 3.1.4) vs. ship independently and prompt users. Needs Curtis conversation before v1.0.
 - **Yahoo attribution header** — Homepage 3.1.4 sends a DNR-injected header on main-frame requests to `*.yahoo.com` that identifies the extension to Yahoo backends. Do we need an equivalent? Ask Curtis.
