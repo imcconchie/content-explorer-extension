@@ -6,7 +6,10 @@
       "type": "modifyHeaders",
       "requestHeaders": [
         { "header": "Origin", "operation": "set", "value": "https://scout.yahoo.com" },
-        { "header": "Referer", "operation": "set", "value": "https://scout.yahoo.com/" }
+        { "header": "Referer", "operation": "set", "value": "https://scout.yahoo.com/" },
+        { "header": "Sec-Fetch-Site", "operation": "set", "value": "same-origin" },
+        { "header": "Sec-Fetch-Mode", "operation": "set", "value": "cors" },
+        { "header": "Sec-Fetch-Dest", "operation": "set", "value": "empty" }
       ]
     },
     "condition": {

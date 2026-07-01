@@ -1,6 +1,14 @@
 const contentEl = document.getElementById("content");
 const refreshBtn = document.getElementById("refresh");
 
+// Surface the manifest version in the header so a reload can be visually
+// confirmed without flipping to chrome://extensions. Source of truth is
+// manifest.json — this just mirrors it.
+{
+  const stamp = document.getElementById("version-stamp");
+  if (stamp) stamp.textContent = "v" + chrome.runtime.getManifest().version;
+}
+
 // Scout answer-routing settings. Default: send related-chip clicks and
 // follow-up queries to scout.yahoo.com in a new tab. Toggles in the
 // header gear flip each to inline streaming inside the sidepanel.
@@ -2364,10 +2372,7 @@ function fetchOgThumbnails() {
 // (A1/A3/A1S on .yahoo.com) flow automatically.
 
 const SCOUT = {
-  actionHash: "405a0868442cdf2d013b11a2657a97d21620c05651",
-  submitUrl: "https://scout.yahoo.com/",
   chatUrl: "https://scout.yahoo.com/api/v1/chat?fr=sct",
-  stateTree: "%5B%22%22%2C%7B%22children%22%3A%5B%22__PAGE__%22%2C%7B%7D%5D%7D%2Cnull%2Cnull%2Ctrue%5D",
   fallbackUrl(query) {
     return `https://scout.yahoo.com/chat?q=${encodeURIComponent(query)}&fr=konchYSG&fr2=konchYSGP`;
   },
@@ -2508,52 +2513,36 @@ function scheduleScoutUnstuckUpdate() {
   scoutUnstuckRafId = requestAnimationFrame(updateScoutUnstuckState);
 }
 
-function buildScoutBoundary() {
-  const bytes = crypto.getRandomValues(new Uint8Array(8));
-  return "----WebKitFormBoundary" + Array.from(bytes).map(b => b.toString(16).padStart(2, "0")).join("");
+// RFC 9562 UUIDv7: 48-bit ms timestamp | 4-bit version (7) | 12-bit rand_a |
+// 2-bit variant (10) | 62-bit rand_b. Scout's chat_id is a UUIDv7 with a "-a"
+// suffix, and msg_id is a plain UUIDv7. crypto.randomUUID() only emits v4, so
+// we hand-roll v7 to match the format Scout's own front-end sends.
+function buildScoutUuidv7() {
+  const ts = BigInt(Date.now());
+  const rand = crypto.getRandomValues(new Uint8Array(10));
+  const bytes = new Uint8Array(16);
+  bytes[0] = Number((ts >> 40n) & 0xffn);
+  bytes[1] = Number((ts >> 32n) & 0xffn);
+  bytes[2] = Number((ts >> 24n) & 0xffn);
+  bytes[3] = Number((ts >> 16n) & 0xffn);
+  bytes[4] = Number((ts >> 8n) & 0xffn);
+  bytes[5] = Number(ts & 0xffn);
+  for (let i = 0; i < 10; i++) bytes[6 + i] = rand[i];
+  bytes[6] = (bytes[6] & 0x0f) | 0x70; // version 7 in high nibble of byte 6
+  bytes[8] = (bytes[8] & 0x3f) | 0x80; // RFC 4122 variant in high 2 bits of byte 8
+  const h = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-function buildScoutSubmitBody(query, boundary) {
-  return (
-    `--${boundary}\r\n` +
-    `Content-Disposition: form-data; name="1_query"\r\n\r\n${query}\r\n` +
-    `--${boundary}\r\n` +
-    `Content-Disposition: form-data; name="1_fr"\r\n\r\nsct\r\n` +
-    `--${boundary}\r\n` +
-    `Content-Disposition: form-data; name="0"\r\n\r\n["$K1"]\r\n` +
-    `--${boundary}--\r\n`
-  );
-}
-
-function parseScoutSubmitResponse(text) {
-  const flowMatch = text.match(/"flow":\{"id":"([^"]+)"/);
-  const msgMatch = text.match(/"messages":\[\{"id":"([^"]+)"/);
-  if (!flowMatch || !msgMatch) {
-    throw new Error("Could not locate chat_id in Scout response (action hash may be stale)");
-  }
-  return { chatId: flowMatch[1], msgId: msgMatch[1] };
-}
-
-async function scoutSubmitNewQuery(query, signal) {
-  const boundary = buildScoutBoundary();
-  const body = buildScoutSubmitBody(query, boundary);
-  const res = await fetch(SCOUT.submitUrl, {
-    method: "POST",
-    credentials: "include",
-    signal,
-    headers: {
-      "accept": "text/x-component",
-      "content-type": `multipart/form-data; boundary=${boundary}`,
-      "next-action": SCOUT.actionHash,
-      "next-router-state-tree": SCOUT.stateTree,
-    },
-    body,
-  });
-  if (!res.ok) {
-    throw new Error(`submitNewQuery HTTP ${res.status}`);
-  }
-  const text = await res.text();
-  return parseScoutSubmitResponse(text);
+// Mint Scout chat/message IDs locally. Was a server round-trip until Scout v2
+// (May 2026) retired the `submitNewQuery` Next.js server action — see
+// SCOUT_FAILURE.md for the retired multipart/RSC flow. IDs are now
+// client-minted and the server accepts them on first use of /api/v1/chat.
+function mintScoutIds() {
+  return {
+    chatId: buildScoutUuidv7() + "-a",
+    msgId: buildScoutUuidv7(),
+  };
 }
 
 async function scoutStreamChat(chatId, msgId, query, handlers, signal) {
@@ -2572,7 +2561,7 @@ async function scoutStreamChat(chatId, msgId, query, handlers, signal) {
         role: "user",
         parts: [{ type: "text", text: query }],
       },
-      body: { quotedText: null },
+      body: {},
       trigger: "submit-message",
     }),
   });
@@ -3080,7 +3069,7 @@ async function runScoutInline(query, displayQuery, kind = "overview", opts = {})
   }
 
   try {
-    const { chatId: cid, msgId } = await scoutSubmitNewQuery(query, signal);
+    const { chatId: cid, msgId } = mintScoutIds();
     chatId = cid;
 
     await scoutStreamChat(chatId, msgId, query, {
