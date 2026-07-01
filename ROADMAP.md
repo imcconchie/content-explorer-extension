@@ -9,18 +9,24 @@ Related documents:
 
 ## Now (in progress)
 
-- **`phase-0-investigation`** — Search API report landed as `SEARCH_API.md` (see "Known issues" for the architectural tension it surfaced). Scout inline root-cause agent still gated on Iain's briefing.
+- **`phase-0-investigation`** — both research tracks landed. Waiting on Iain for two decisions: (1) Search API v3 proxy vs. defer vs. push-for-direct; (2) Scout fix path (server-side ask, MAIN-world injection, HAR diff, or ship-with-inline-disabled).
 
 ## Shipped
 
 _No versioned releases yet — pre-v0.1.0._
 
-Phase 0 partial deliverables (on `phase-0-investigation`, not yet merged to `main`):
+Phase 0 deliverables (on `phase-0-investigation`, not yet merged to `main`):
 - `SEARCH_API.md` — Yahoo Search API v3 identified as the target. Contact `skirk` in Consumer Search Core, precedent APIGTWY-976 (Orion iOS).
+- `SCOUT_FAILURE.md` — full technical state of the Scout inline break (Iain's briefing, not an agent's). Ruled out body/header/session/JS causes; hypothesis is transport-layer / user-activation gating at Yahoo's Envoy edge (`sidekick--mtls-production-usw2`).
+- `SCOUT_OUTREACH.md` — Slack + JIRA drafts to send to Scout eng / sidekick owners.
+- `SCOUT_EMBED.md` — marked SUPERSEDED; retained for UI-contract context.
 
 ## Known issues / notable failures
 
-- **Scout inline streaming is broken** in the forked shell. Root cause pending Iain's briefing + Phase 0 diagnosis. Not filed. Workaround: Scout link opens in a new tab; users lose the inline streaming experience.
+- **Scout inline streaming — broken since 2026-05-22.** Any script-initiated POST to `/api/v1/chat?fr=sct` returns 403 with empty body from Envoy edge `sidekick--mtls-production-usw2.search-aws-sidekick-prod`, even from Scout's own tab console with byte-identical session/cookies/headers. Two Scout-side changes shipped together: (a) old `next-action` hash retired, replacement is a stub — chat IDs now minted client-side; (b) edge middleware appears to gate on user activation / transport-layer signal. Full analysis in `SCOUT_FAILURE.md`. Not yet filed — drafts in `SCOUT_OUTREACH.md`. Workaround: Scout link opens in a new tab via `SCOUT.fallbackUrl(query)`.
+- **Search API v3 cannot be called directly from the extension.** OAuth2 credentials can't ship in the bundle; Confluence explicitly directs client-side would-be callers to the Search L7 team. This contradicts the approved plan's "no backend service" rule for v1. Three options documented in `SEARCH_API.md#impact-on-plan`; recommendation is **A — add a thin Yahoo-hosted search proxy in Phase 2**, at much smaller scope than the Bedrock backend we already ruled out. Decision pending Iain.
+- **Correction to plan input:** Lens's Shopping fetcher does NOT fall back to DDG (my exploration agent had that wrong). It generates direct Amazon / Walmart / Target search URLs. Lens punted on true Yahoo Shopping search entirely. No Phase change needed, but the plan's `SHOPPING` framing should not assume there's a Yahoo Shopping precedent to lean on.
+- **Uncommitted v0.20.0.2 refactor upstream.** Iain's local `~/Documents/DEV/yahoo-content-guide` has uncommitted changes (client-side UUIDv7 minting, minimal Scout body, `Sec-Fetch-*` DNR rules) that migrate Scout to the new one-step flow. Still 403s. `yahoo-everywhere` was cloned from `d8f9be7 v0.20.0` and doesn't have these changes yet — bring them forward as part of whichever Scout fix path we choose (unless we ship with inline disabled, in which case we don't need them).
 - **Search API v3 cannot be called directly from the extension.** OAuth2 credentials can't ship in the bundle; Confluence explicitly directs client-side would-be callers to the Search L7 team. This contradicts the approved plan's "no backend service" rule for v1. Three options documented in `SEARCH_API.md#impact-on-plan`; recommendation is **A — add a thin Yahoo-hosted search proxy in Phase 2**, at much smaller scope than the Bedrock backend we already ruled out. Decision pending Iain.
 - **Correction to plan input:** Lens's Shopping fetcher does NOT fall back to DDG (my exploration agent had that wrong). It generates direct Amazon / Walmart / Target search URLs. Lens punted on true Yahoo Shopping search entirely. No Phase change needed, but the plan's `SHOPPING` framing should not assume there's a Yahoo Shopping precedent to lean on.
 
@@ -42,7 +48,7 @@ Post-v1 candidates to revisit if the extension gets traction:
 ## Open questions
 
 - **Search API v2 / proxy decision** — Search API v3 exists (see `SEARCH_API.md`) but needs a Yahoo-hosted proxy. Iain to decide: (A) add the thin proxy in Phase 2, (B) stay on SRP scraping for v1 and defer, or (C) push Search L7 for extension-direct access.
-- **Scout inline breakage — root cause unknown.** Likely a rotated `next-action` hash (matches the ScoutMenu failure pattern from `konch/ScoutMenu/ScoutClient.swift`), but pending Iain's briefing.
+- **Scout fix path** — Iain to pick: (1) send outreach and wait for a server-side answer; (2) prototype MAIN-world content-script injection into a hidden Scout tab (~150 LOC); (3) HAR-level diff with `SSLKEYLOGFILE` decryption to confirm the transport-layer hypothesis; (4) ship v0.1.0 with inline disabled and fall back to new-tab Scout. Combinations valid — (1)+(4) is the fastest safe posture.
 - **Homepage 3.1.4 coexistence & migration** — clean replacement (coordinate with Curtis Holland's team to sunset 3.1.4) vs. ship independently and prompt users. Needs Curtis conversation before v1.0.
 - **Yahoo attribution header** — Homepage 3.1.4 sends a DNR-injected header on main-frame requests to `*.yahoo.com` that identifies the extension to Yahoo backends. Do we need an equivalent? Ask Curtis.
 - **Chrome Web Store review** — `<all_urls>` + `chrome_url_overrides.newtab` + `declarativeNetRequestWithHostAccess` is a permission profile that draws scrutiny; expect 2–3 weeks. Internal enterprise-policy distribution as a beta channel would be faster.

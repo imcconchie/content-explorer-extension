@@ -1,5 +1,13 @@
 # ScoutEmbed
 
+> **SUPERSEDED — 2026-05-22.** This document describes the two-step Scout submission flow that Scout retired on or around 2026-05-22. The `next-action` hash it references (`405a0868…`) returns 404; its replacement returns a stub with no chat state. Chat/message IDs are now minted client-side, and all script-initiated POSTs to `/api/v1/chat?fr=sct` are 403'd at Envoy edge — even from Scout's own tab.
+>
+> For the current state, failure analysis, hypothesis, and fix paths, see **`SCOUT_FAILURE.md`** and **`SCOUT_OUTREACH.md`** in this repo.
+>
+> Retained below for context on the previous integration's UI contract and design choices (much of the settings-dropdown / back-bubble / related-chip UI still applies once the underlying transport is fixed).
+
+---
+
 Inline Yahoo Scout answers in the Yahoo Content Guide sidepanel. Currently at v0.17.3 on the `ScoutEmbed` branch.
 
 ## What it does
