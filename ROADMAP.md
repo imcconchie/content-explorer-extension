@@ -4,8 +4,14 @@ Living progress and issues log. Updated on every phase branch PR merge, and when
 
 Related documents:
 - `CHANGELOG.md` — release notes (what shipped in each version)
-- `SEARCH_API.md` — Phase 0 technical reference for the search endpoint we build against (created during Phase 0)
+- `SEARCH_API.md` — Phase 0 technical reference for the search endpoint we build against
+- `SCOUT_FAILURE.md` / `SCOUT_MAINWORLD.md` / `SCOUT_OUTREACH.md` — Scout inline break analysis, MAIN-world fix design, and outreach drafts
 - `~/.claude/plans/it-s-been-a-minute-gleaming-ocean.md` — the approved plan this repo is implementing
+
+Repository facts:
+- Remote: `https://github.com/imcconchie_yahoo/yahoo-everywhere-extension` — repo name carries an `-extension` suffix because `yahoo-everywhere` was taken by an unrelated project; the product name stays "Yahoo Everywhere".
+- Local checkout: `~/Documents/DEV/yahoo-everywhere` (matches product name, not repo name).
+- History was started fresh on GitHub's init commit + one "Import yahoo-content-guide@d8f9be7 shell" commit — pre-fork yahoo-content-guide history remains intact in `~/Documents/DEV/yahoo-content-guide` for reference and rollback.
 
 ## Now (in progress)
 
