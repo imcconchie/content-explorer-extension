@@ -1308,7 +1308,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 // /api/v1/chat POST originates from Scout's own JS realm — the Envoy
 // edge rejects direct extension fetches. See SCOUT_MAINWORLD.md.
 
-const SCOUT_BRIDGE_READY_TIMEOUT_MS = 8000;
+const SCOUT_BRIDGE_READY_TIMEOUT_MS = 15000;
+const SCOUT_TAB_LOAD_TIMEOUT_MS = 15000;
 const SCOUT_TAB_IDLE_TTL_MS = 5 * 60 * 1000;
 
 // requestId -> port that owns this in-flight streaming request
@@ -1330,25 +1331,66 @@ function scheduleScoutIdleClose() {
   }, SCOUT_TAB_IDLE_TTL_MS);
 }
 
-async function ensureScoutTab() {
-  // Reuse any existing scout.yahoo.com tab first (real or ours).
-  for (const tabId of scoutBridgeReady.keys()) {
-    try {
-      const tab = await chrome.tabs.get(tabId);
-      if (tab.url && tab.url.startsWith("https://scout.yahoo.com/")) return tabId;
-    } catch (_) {
-      scoutBridgeReady.delete(tabId);
-      scoutTabCreatedByUs.delete(tabId);
-    }
+// Wait for a tab's status to become "complete". Content scripts declared
+// in manifest.json only fire on fresh navigations, so we must at least
+// wait for load before programmatically injecting into a newly-created tab.
+function waitForTabLoad(tabId) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const done = (fn) => { if (settled) return; settled = true; chrome.tabs.onUpdated.removeListener(listener); clearTimeout(timer); fn(); };
+    const listener = (updatedTabId, changeInfo) => {
+      if (updatedTabId === tabId && changeInfo.status === "complete") done(resolve);
+    };
+    chrome.tabs.onUpdated.addListener(listener);
+    const timer = setTimeout(() => done(() => reject(new Error(`scout tab ${tabId} did not finish loading within ${SCOUT_TAB_LOAD_TIMEOUT_MS}ms`))), SCOUT_TAB_LOAD_TIMEOUT_MS);
+    // Race the event listener against a status check for tabs that were
+    // already "complete" before we started listening.
+    chrome.tabs.get(tabId).then((tab) => { if (tab.status === "complete") done(resolve); }).catch(() => {});
+  });
+}
+
+// Programmatically inject scout-bridge.js (ISOLATED) and
+// scout-mainworld.js (MAIN) into a Scout tab. Both scripts guard
+// re-entry with window.__yhoocg{Bridge,Mainworld} so double-injection
+// is a no-op. Needed because the static content_scripts entry only
+// fires on fresh navigations — pre-existing tabs and reloads-during-
+// -extension-reload never trigger it.
+async function injectScoutScripts(tabId) {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["injected/scout-bridge.js"],
+    });
+  } catch (err) {
+    throw new Error(`scout-bridge.js inject failed on tab ${tabId}: ${err?.message || err}`);
   }
-  const [existing] = await chrome.tabs.query({ url: "https://scout.yahoo.com/*" });
-  if (existing) return existing.id;
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      world: "MAIN",
+      files: ["injected/scout-mainworld.js"],
+    });
+  } catch (err) {
+    throw new Error(`scout-mainworld.js inject failed on tab ${tabId}: ${err?.message || err}`);
+  }
+}
+
+async function ensureScoutTab() {
+  // Reuse any existing scout.yahoo.com tab, whether we created it or not.
+  const existing = (await chrome.tabs.query({ url: "https://scout.yahoo.com/*" }))[0];
+  if (existing) {
+    if (existing.status !== "complete") await waitForTabLoad(existing.id);
+    await injectScoutScripts(existing.id);
+    return existing.id;
+  }
   const tab = await chrome.tabs.create({
     url: "https://scout.yahoo.com/",
     active: false,
     pinned: true,
   });
   scoutTabCreatedByUs.set(tab.id, true);
+  await waitForTabLoad(tab.id);
+  await injectScoutScripts(tab.id);
   return tab.id;
 }
 
@@ -1359,7 +1401,7 @@ function awaitBridgeReady(tabId) {
     const timer = setTimeout(() => {
       const list = scoutReadyWaiters.get(tabId);
       if (list) scoutReadyWaiters.set(tabId, list.filter((w) => w.resolve !== resolve));
-      reject(new Error(`scout-bridge not ready on tab ${tabId} within ${SCOUT_BRIDGE_READY_TIMEOUT_MS}ms`));
+      reject(new Error(`scout-bridge did not signal ready on tab ${tabId} within ${SCOUT_BRIDGE_READY_TIMEOUT_MS}ms (mainworld inject may have failed; check the Scout tab's DevTools console for guard-hit or exceptions)`));
     }, SCOUT_BRIDGE_READY_TIMEOUT_MS);
     waiters.push({ resolve: () => { clearTimeout(timer); resolve(); }, reject });
     scoutReadyWaiters.set(tabId, waiters);
