@@ -49,10 +49,21 @@
   // Fallback heuristic if Scout ever drops the .paragraph class.
   const ANSWER_HINTS = ['[class*="markdown"]', '[class*="prose"]', "article", "main"];
 
-  // Returns { nodes: [answer paragraph els], selector } or null.
-  const findAnswerNodes = () => {
+  const contains = (a, b) => a === b || a.contains(b);
+
+  // The answer is a mix of paragraphs, lists, tables and headings. Scout
+  // marks each prose paragraph with a stable "paragraph" class token; the
+  // tightest element that contains ALL of them is the answer body (its
+  // parent starts pulling in the sources/related chrome). So we return the
+  // common ancestor of every .paragraph node — that captures lists, tables
+  // and headings interleaved between the paragraphs, not just the prose.
+  const findAnswerContainer = () => {
     const paras = document.querySelectorAll(ANSWER_SELECTOR);
-    if (paras.length) return { nodes: Array.from(paras), selector: ANSWER_SELECTOR };
+    if (paras.length) {
+      let ca = paras[0];
+      for (const p of paras) { while (ca && !contains(ca, p)) ca = ca.parentElement; }
+      if (ca) return { node: ca, selector: ANSWER_SELECTOR + " (common ancestor)" };
+    }
     for (const sel of ANSWER_HINTS) {
       const nodes = document.querySelectorAll(sel);
       let best = null, bestLen = 0;
@@ -60,15 +71,12 @@
         const len = (n.innerText || "").trim().length;
         if (len > bestLen) { best = n; bestLen = len; }
       }
-      if (best && bestLen > 40) return { nodes: [best], selector: sel };
+      if (best && bestLen > 40) return { node: best, selector: sel };
     }
     return null;
   };
-  // Back-compat shim for looksBroken(): any answer node present?
-  const findAnswerNode = () => {
-    const r = findAnswerNodes();
-    return r ? { node: r.nodes[0], selector: r.selector } : null;
-  };
+  // Back-compat shim for looksBroken() / recon: is an answer present?
+  const findAnswerNode = () => findAnswerContainer();
 
   // Frame-mode chrome crop. Hide Scout's own header, the All/Images/Videos/
   // News tab nav, and the "Never lose a chat" sign-in nudge so the framed
@@ -146,43 +154,60 @@
     });
   };
 
-  // Produce a lightly-cleaned HTML fragment from the answer node for the
-  // native (scrape) render mode: clone, drop non-content elements, strip
-  // every attribute except href on <a>. The side panel sanitizes again
-  // against an allow-list before inserting, so this is defense-in-depth,
-  // not the only guard.
-  const KILL_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "SVG", "BUTTON", "INPUT", "TEXTAREA", "IFRAME", "FORM", "IMG", "PICTURE", "VIDEO"]);
+  // Convert the answer container's DOM into clean semantic HTML that maps
+  // onto the side panel's existing .scout-embed-answer styles (which style
+  // p / ul / ol / li / table / h3-h6 / a). We:
+  //   - drop non-content tags (script/style/svg/buttons/media)
+  //   - unwrap Scout's inline-citation wrappers, keeping the real <a>
+  //   - rename Scout's <div class="paragraph"> to <p>
+  //   - unwrap every other non-semantic wrapper (div/span/section/…) so
+  //     lists, tables and headings surface as clean top-level elements
+  //   - strip all attributes except href on <a>
+  const KILL_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "SVG", "BUTTON", "INPUT", "TEXTAREA", "IFRAME", "FORM", "IMG", "PICTURE", "VIDEO", "NAV"]);
+  const KEEP_TAGS = new Set(["P", "UL", "OL", "LI", "TABLE", "THEAD", "TBODY", "TR", "TH", "TD", "H1", "H2", "H3", "H4", "H5", "H6", "A", "STRONG", "B", "EM", "I", "CODE", "PRE", "BLOCKQUOTE", "BR", "HR"]);
+
+  const renameEl = (el, tag) => {
+    const n = el.ownerDocument.createElement(tag);
+    while (el.firstChild) n.appendChild(el.firstChild);
+    el.replaceWith(n);
+    return n;
+  };
+
   const extractRichHtml = (node) => {
     let clone;
     try { clone = node.cloneNode(true); } catch (_) { return ""; }
     const walk = (el) => {
-      const kids = Array.from(el.childNodes);
-      for (const child of kids) {
-        if (child.nodeType === 1) {
-          if (KILL_TAGS.has(child.tagName)) { child.remove(); continue; }
-          // Scout wraps in-text source links in a citation widget:
-          //   <span data-it="citations:…"><div class="inline-citation"><a href="…">term</a></div></span>
-          // The <a> is a real source link we want to keep, but the wrapper
-          // <div>/<span> only render inline via classes we're about to strip
-          // (a bare <div> would break the sentence onto its own line). So we
-          // UNWRAP these wrappers after processing — keeping the inline <a>.
-          const dataIt = child.getAttribute && child.getAttribute("data-it");
-          const cls = (child.className && typeof child.className === "string") ? child.className : "";
-          const isCitationWrap = (dataIt && /citation/i.test(dataIt)) || /inline-citation/i.test(cls);
-          // strip all attributes except href on anchors
-          for (const attr of Array.from(child.attributes)) {
-            if (!(child.tagName === "A" && attr.name === "href")) child.removeAttribute(attr.name);
-          }
-          walk(child);
-          if (isCitationWrap) {
-            while (child.firstChild) el.insertBefore(child.firstChild, child);
-            child.remove();
-          }
+      for (const child of Array.from(el.childNodes)) {
+        if (child.nodeType !== 1) continue;
+        if (KILL_TAGS.has(child.tagName)) { child.remove(); continue; }
+        const cls = (child.className && typeof child.className === "string") ? child.className : "";
+        const dataIt = (child.getAttribute && child.getAttribute("data-it")) || "";
+        const isCitation = /inline-citation/i.test(cls) || /citation/i.test(dataIt);
+        const isParagraph = /(^|\s)paragraph(\s|$)/.test(cls);
+        // strip attributes (keep href on anchors)
+        for (const attr of Array.from(child.attributes)) {
+          if (!(child.tagName === "A" && attr.name === "href")) child.removeAttribute(attr.name);
         }
+        walk(child);
+        const parent = child.parentNode;
+        if (isCitation) { while (child.firstChild) parent.insertBefore(child.firstChild, child); child.remove(); continue; }
+        if (isParagraph) { renameEl(child, "p"); continue; }
+        // unwrap any non-semantic wrapper (div/span/section/…), keep children
+        if (!KEEP_TAGS.has(child.tagName)) { while (child.firstChild) parent.insertBefore(child.firstChild, child); child.remove(); }
       }
     };
     walk(clone);
-    return (clone.innerHTML || "").slice(0, 60000);
+    // Wrap any loose top-level text (e.g. a sub-question Scout renders
+    // between sections) in <p> so nothing lands unstyled.
+    for (const child of Array.from(clone.childNodes)) {
+      if (child.nodeType === 3 && child.textContent.trim()) {
+        const p = clone.ownerDocument.createElement("p");
+        p.textContent = child.textContent.trim();
+        child.replaceWith(p);
+      }
+    }
+    const html = (clone.innerHTML || "").replace(/>\s+</g, "><").trim();
+    return html.slice(0, 80000);
   };
 
   const tick = () => {
@@ -191,21 +216,16 @@
       send({ type: "scout-harvest-broken", url: location.href });
       return;
     }
-    const found = findAnswerNodes();
+    const found = findAnswerContainer();
     if (found) {
       lastAnswerSelector = found.selector;
-      // Join all answer paragraphs in document order.
-      const text = found.nodes.map((n) => (n.innerText || "").trim()).filter(Boolean).join("\n\n").trim();
+      const text = (found.node.innerText || "").trim();
       if (text && text !== lastText) {
         lastText = text;
-        const html = found.nodes.map((n) => {
-          const inner = extractRichHtml(n);
-          return inner ? `<p>${inner}</p>` : "";
-        }).join("");
         send({
           type: "scout-harvest-answer",
           text,
-          html,
+          html: extractRichHtml(found.node),
           selector: found.selector,
           url: location.href,
         });

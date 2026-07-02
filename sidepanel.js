@@ -2992,7 +2992,7 @@ function renderFollowupBar(actionsEl, chatId, query) {
 // mode). The harvester already strips scripts/attrs, but we re-clean here
 // so nothing untrusted from a cross-origin page enters our DOM: only these
 // tags survive, only <a href> keeps an attribute, and href must be http(s).
-const SCOUT_SCRAPE_ALLOWED = new Set(["A", "P", "BR", "STRONG", "B", "EM", "I", "UL", "OL", "LI", "CODE", "PRE", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE", "SPAN", "DIV"]);
+const SCOUT_SCRAPE_ALLOWED = new Set(["A", "P", "BR", "HR", "STRONG", "B", "EM", "I", "UL", "OL", "LI", "CODE", "PRE", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE", "SPAN", "DIV", "TABLE", "THEAD", "TBODY", "TR", "TH", "TD"]);
 function sanitizeScoutHtml(html) {
   const tpl = document.createElement("template");
   tpl.innerHTML = html;
@@ -3073,7 +3073,7 @@ function runScoutEmbed(query, displayQuery) {
     </div>
     <div class="scout-embed-scraped" aria-live="polite">
       <div class="scout-embed-scraped-waiting">Asking Scout…</div>
-      <div class="scout-embed-scraped-body"></div>
+      <div class="scout-embed-scraped-body scout-embed-answer"></div>
     </div>
     <iframe class="scout-embed-frame"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-storage-access-by-user-activation"
@@ -3088,6 +3088,12 @@ function runScoutEmbed(query, displayQuery) {
   }
 
   applyScoutEmbedMode(wrap);
+
+  // Link hover-preview cards on scraped source links (delegated, so it
+  // survives the innerHTML swaps as the answer streams in). The wrap is
+  // position:relative in scrape mode, so it anchors the absolute card.
+  const scrapedBody = wrap.querySelector(".scout-embed-scraped-body");
+  if (scrapedBody) attachScoutLinkHoverHandlers(scrapedBody, wrap);
 
   const frame = wrap.querySelector(".scout-embed-frame");
   const statusEl = wrap.querySelector(".scout-embed-frame-status");
@@ -3573,9 +3579,14 @@ chrome.runtime.onMessage.addListener((msg) => {
     const body = wrap.querySelector(".scout-embed-scraped-body");
     if (waiting) waiting.style.display = "none";
     if (body) {
-      // Prefer the cleaned HTML (keeps links/formatting); fall back to text.
-      if (msg.html) body.innerHTML = sanitizeScoutHtml(msg.html);
-      else body.textContent = msg.text || "";
+      // Prefer the cleaned HTML (keeps links/lists/tables); fall back to text.
+      if (msg.html) {
+        body.innerHTML = sanitizeScoutHtml(msg.html);
+        // Match the original renderer: tables get the styled class.
+        body.querySelectorAll("table").forEach((t) => t.classList.add("scout-embed-table"));
+      } else {
+        body.textContent = msg.text || "";
+      }
     }
     return;
   }
