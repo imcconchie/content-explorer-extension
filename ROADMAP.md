@@ -66,3 +66,14 @@ Post-v1 candidates to revisit if the extension gets traction:
 - Every phase branch PR must include a `ROADMAP.md` diff — "Now" moves to "Shipped", any newly-discovered defects land under "Known issues".
 - Notable in-branch failures get logged even if not fixed — future readers (Iain 6 months from now, a teammate, a Curtis-team engineer) should see what worked, what didn't, and why we made each call.
 - Answers to "Open questions" get moved into the relevant section (usually "Known issues" or "Shipped") rather than deleted, so the reasoning trail survives.
+
+## Versioning convention
+
+The extension header renders `chrome.runtime.getManifest().version` as a small monospace stamp so a reload can be visually confirmed. For that stamp to be useful, the manifest version must be kept in sync with each meaningful change:
+
+- **Bump `manifest.json` `version` patch (`0.1.N` → `0.1.N+1`) on every commit that changes an extension file** — `manifest.json`, `background.js`, `content.js`, `sidepanel.{html,js,css}`, `injected/*`, `dnr_rules.json`, `theme-boot.js`, icons, or any other file loaded by Chrome at runtime.
+- **Do NOT bump for docs-only commits** (`ROADMAP.md`, `CHANGELOG.md`, `SEARCH_API.md`, `SCOUT_*.md`, other `.md` files). A reload wouldn't show anything different, so a bump would create false positives.
+- **At phase-branch cutover** (Phase 1 → Phase 2 etc.), the merge commit into `main` bumps the minor and resets patch to `0` (e.g. `0.1.7` → `0.2.0`), with a matching `CHANGELOG.md` entry and a git tag.
+- **CWS submissions** cut a git tag at the current version, no extra bump. CWS won't accept a downgrade, so once a version is submitted, going backward requires a fresh higher version.
+
+Iain's rule of thumb when pulling: reload the extension, glance at the header stamp, compare to the tip commit's `manifest.json` version. If they match, you're on the latest.
