@@ -1162,16 +1162,36 @@
       border-radius: 4px;
     }
 
-    /* Mode: scrape (default) — native answer shown, iframe kept rendered but
-       parked offscreen so Scout still runs and the harvester still streams. */
-    .scout-embed-frame-wrap.mode-scrape .scout-embed-scraped { display: block; }
+    /* Mode: scrape (default) — native answer shown. The iframe stays
+       ON-screen and rendering (Scout throttles offscreen frames), just
+       covered by the opaque native answer layered on top. */
+    .scout-embed-frame-wrap.mode-scrape { position: relative; min-height: 120px; }
+    .scout-embed-frame-wrap.mode-scrape .scout-embed-scraped {
+      display: block;
+      position: relative;
+      z-index: 1;
+      background: var(--color-bg-surface);
+      min-height: 120px;
+    }
     .scout-embed-frame-wrap.mode-scrape .scout-embed-frame {
       position: absolute;
-      left: -99999px;
-      top: 0;
-      width: 400px;
-      height: 640px;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      top: 44px; /* below the header row */
+      width: 100%;
+      height: auto;
+      z-index: 0;
     }
+    /* Scrape fallback: no answer harvested → reveal Scout's own frame by
+       dropping the opaque cover so the user sees Scout directly. */
+    .scout-embed-frame-wrap.mode-scrape.scrape-fallback .scout-embed-scraped {
+      background: transparent;
+      min-height: 0;
+    }
+    .scout-embed-frame-wrap.mode-scrape.scrape-fallback .scout-embed-scraped-body { display: none; }
+    .scout-embed-frame-wrap.mode-scrape.scrape-fallback { min-height: 560px; }
+
     /* Mode: frame — Scout's own UI shown, native answer hidden. */
     .scout-embed-frame-wrap.mode-frame .scout-embed-scraped { display: none; }
     .scout-embed-frame-wrap.mode-frame .scout-embed-frame { position: static; }

@@ -31,16 +31,13 @@
   // A generic profile/sign-in icon is NOT enough — Scout serves answers to
   // anonymous users too, so "answer content present" is the real proof it
   // works. findAnswerNode() is defined below; this runs after.
-  const looksBroken = () => {
-    if (/login\.yahoo\.com/i.test(location.href)) return true;
-    // Only if there's genuinely no answer AND the page is a short shell
-    // with a sign-in CTA do we call it broken.
-    const found = findAnswerNode();
-    if (found) return false;
-    const body = document.body ? document.body.innerText : "";
-    const signIn = document.querySelector('a[href*="login.yahoo.com"]');
-    return !!signIn && body.length < 800;
-  };
+  // Only a genuine redirect to the login host is a reliable "broken"
+  // signal. Scout renders a "Sign in" link in its header even when it's
+  // working and serving answers, so presence of a sign-in link is NOT
+  // evidence of breakage (that heuristic produced false "sign-in wall"
+  // messages). The side panel handles "no answer yet" with a timeout +
+  // graceful reveal of Scout's own frame instead.
+  const looksBroken = () => /login\.yahoo\.com/i.test(location.href);
 
   // Scout renders each answer paragraph as a <div> carrying a stable
   // "paragraph" class token (confirmed live via chrome-devtools: the rest

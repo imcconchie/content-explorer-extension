@@ -3025,13 +3025,25 @@ function sanitizeScoutHtml(html) {
 }
 
 // Apply the current display mode (scrape | frame) to an open embed wrap.
-// scrape → native rendered answer visible, iframe pushed offscreen but
-// still rendered (so Scout runs + the harvester works). frame → iframe
-// visible, native answer hidden.
+// scrape → native rendered answer visible, iframe covered but still on-
+// screen and rendering (so Scout runs + the harvester works). frame →
+// iframe visible, native answer hidden.
 function applyScoutEmbedMode(wrap) {
   const mode = scoutSettings.scoutDisplay === "frame" ? "frame" : "scrape";
   wrap.classList.toggle("mode-frame", mode === "frame");
   wrap.classList.toggle("mode-scrape", mode === "scrape");
+}
+
+// Graceful fallback when scrape produced no answer (Scout changed its DOM,
+// needs sign-in, or is just slow): reveal Scout's own frame so the user
+// still sees something, and surface an "open in new tab" nudge.
+function revealScoutFrameFallback(wrap, note) {
+  if (wrap.classList.contains("has-answer")) return; // answer arrived; nothing to do
+  wrap.classList.add("scrape-fallback");
+  const waiting = wrap.querySelector(".scout-embed-scraped-waiting");
+  if (waiting && note) waiting.textContent = note;
+  const statusEl = wrap.querySelector(".scout-embed-frame-status");
+  if (statusEl) statusEl.textContent = "Showing Scout's view";
 }
 
 // Embed the real Scout chat page. The user's own gesture inside Scout's UI
@@ -3086,7 +3098,16 @@ function runScoutEmbed(query, displayQuery) {
   // If the frame never fires load (blocked, X-Frame-Options survived), warn.
   setTimeout(() => {
     if (!loaded) statusEl.textContent = "Frame blocked — try Open in new tab";
-  }, 6000);
+  }, 8000);
+
+  // Scrape safety net: if no answer has been harvested within 9s (Scout
+  // changed its DOM, needs sign-in, or is slow), reveal Scout's own frame
+  // so the user always sees something rather than an endless "Asking Scout…".
+  setTimeout(() => {
+    if (scoutSettings.scoutDisplay !== "frame" && !wrap.classList.contains("has-answer")) {
+      revealScoutFrameFallback(wrap, "Couldn't render inline — showing Scout's own view.");
+    }
+  }, 9000);
 
   wrap.querySelector(".scout-embed-frame-close").addEventListener("click", () => wrap.remove());
   wrap.querySelector(".scout-embed-frame-open").addEventListener("click", () => {
@@ -3525,27 +3546,29 @@ chrome.runtime.onMessage.addListener((msg) => {
   // cookies survive and what the real answer-DOM selectors are. Streamed
   // answer text is captured but not yet re-rendered into our own UI.
   if (msg.type === "scout-harvest-recon") {
-    console.log("[YE][harvest] RECON — copy this object for the restyle:", {
+    console.log("[YE][harvest] RECON:", {
       url: msg.url,
       broken: msg.broken,
       matchedSelector: msg.matchedSelector,
-      answerChain: msg.answerChain,
       candidates: msg.candidates,
-      testids: msg.testids,
       bodyLen: msg.bodyLen,
     });
-    const statusEl = document.querySelector("#scout-embed-frame-wrap .scout-embed-frame-status");
-    if (statusEl) statusEl.textContent = msg.broken ? "Scout couldn't load (sign-in wall)" : "";
+    // Note: we deliberately do NOT surface a status from recon.broken —
+    // it's racy (fires before Scout hydrates). Real breakage is handled by
+    // the login-redirect check + the no-answer timeout in runScoutEmbed.
     return;
   }
   if (msg.type === "scout-harvest-broken") {
-    console.warn("[YE][harvest] Scout iframe looks broken (login wall, no answer):", msg.url);
+    console.warn("[YE][harvest] Scout redirected to login:", msg.url);
+    const wrap = document.getElementById("scout-embed-frame-wrap");
+    if (wrap) revealScoutFrameFallback(wrap, "Scout needs you to sign in — open it in a tab.");
     return;
   }
   if (msg.type === "scout-harvest-answer") {
-    console.log(`[YE][harvest] answer via ${msg.selector} (${msg.text.length} chars):`, msg.text.slice(0, 200));
+    console.log(`[YE][harvest] answer via ${msg.selector} (${msg.text.length} chars):`, msg.text.slice(0, 120));
     const wrap = document.getElementById("scout-embed-frame-wrap");
     if (!wrap) return;
+    wrap.classList.add("has-answer");
     const waiting = wrap.querySelector(".scout-embed-scraped-waiting");
     const body = wrap.querySelector(".scout-embed-scraped-body");
     if (waiting) waiting.style.display = "none";
