@@ -15,8 +15,11 @@ Repository facts:
 
 ## Now (in progress)
 
-- **Scout iframe-embed experiment (v0.1.5, branch `scout-iframe-embed`).** Last-ditch inline attempt: embed the real Scout chat page in an iframe so the user's own gesture drives the fetch (see `SCOUT_MAINWORLD.md` Attempt 2). Awaiting Iain's test — the go/no-go signal is whether Scout loads logged-in inside the frame (third-party-cookie risk). Console shows `[YE][harvest]` recon; a logged-out result kills this path and points to the chrome.debugger route (Attempt 3, dev-only).
-- **Iain's homework:** send `SCOUT_OUTREACH.md` drafts (Slack `#scout-eng` and/or a `SCOUT` JIRA ticket) — still the critical path regardless of how the iframe test lands.
+- **Scout iframe-embed WORKS (branch `scout-iframe-embed`, v0.1.7).** Iain confirmed Scout loads and answers inside the side-panel iframe — cookies survive, query auto-runs. Inline Scout is back, via embedding rather than API replay. Two display modes with a settings toggle ("Answer display: Native | Scout UI"), **Native (scrape) is default**:
+  - **Native (B):** harvester streams cleaned answer HTML out of the frame; rendered in our own styled container; iframe parked offscreen but live.
+  - **Scout UI (C):** Scout's own UI shown in the frame. Chrome-cropping (hiding Scout's header/tabs) still TODO — needs the `[YE][harvest] RECON` selector dump from a live session.
+- **Still needed from Iain:** paste the `[YE][harvest] RECON` console object so I can (1) tighten the scrape answer selector and (2) build the frame-mode chrome crop.
+- **Iain's homework:** send `SCOUT_OUTREACH.md` drafts — now a courtesy heads-up (we're embedding Scout) rather than a blocker.
 
 ## Shipped
 

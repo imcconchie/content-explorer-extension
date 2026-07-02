@@ -17,6 +17,7 @@ const SCOUT_SETTINGS_DEFAULTS = {
   answerRelatedInline: false,
   answerFollowUpInline: false,
   theme: "system", // 'light' | 'dark' | 'system'
+  scoutDisplay: "scrape", // 'scrape' (native render) | 'frame' (Scout UI in iframe)
 };
 const scoutSettings = { ...SCOUT_SETTINGS_DEFAULTS };
 
@@ -72,6 +73,14 @@ function applyScoutSettingsToUi() {
   document.querySelectorAll("#theme-segmented .segmented-btn").forEach((b) => {
     b.setAttribute("aria-checked", b.dataset.themeValue === theme ? "true" : "false");
   });
+  // Scout answer-display segmented control (scrape | frame)
+  const display = scoutSettings.scoutDisplay || "scrape";
+  const displaySeg = document.getElementById("scout-display-segmented");
+  const displayIndex = ["scrape", "frame"].indexOf(display);
+  if (displaySeg && displayIndex >= 0) displaySeg.setAttribute("data-active", String(displayIndex));
+  document.querySelectorAll("#scout-display-segmented .segmented-btn").forEach((b) => {
+    b.setAttribute("aria-checked", b.dataset.scoutDisplay === display ? "true" : "false");
+  });
 }
 function initSettingsDropdown() {
   const btn = document.getElementById("settings-btn");
@@ -124,6 +133,18 @@ function initSettingsDropdown() {
       scoutSettings.theme = v;
       saveScoutSettings();
       applyScoutSettingsToUi();
+    });
+  });
+  document.querySelectorAll("#scout-display-segmented .segmented-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      const v = b.dataset.scoutDisplay;
+      if (v !== "scrape" && v !== "frame") return;
+      scoutSettings.scoutDisplay = v;
+      saveScoutSettings();
+      applyScoutSettingsToUi();
+      // Re-apply display mode to any open embed live.
+      const wrap = document.getElementById("scout-embed-frame-wrap");
+      if (wrap) applyScoutEmbedMode(wrap);
     });
   });
 }
@@ -2967,9 +2988,57 @@ function renderFollowupBar(actionsEl, chatId, query) {
   }
 }
 
-// Embed the real Scout chat page in an iframe below the article card.
-// The user interacts with Scout's own UI, so its fetch carries a genuine
-// user gesture. scout-harvest.js (all_frames) reports what it sees.
+// Allow-list sanitizer for HTML harvested out of the Scout frame (scrape
+// mode). The harvester already strips scripts/attrs, but we re-clean here
+// so nothing untrusted from a cross-origin page enters our DOM: only these
+// tags survive, only <a href> keeps an attribute, and href must be http(s).
+const SCOUT_SCRAPE_ALLOWED = new Set(["A", "P", "BR", "STRONG", "B", "EM", "I", "UL", "OL", "LI", "CODE", "PRE", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE", "SPAN", "DIV"]);
+function sanitizeScoutHtml(html) {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = html;
+  const walk = (el) => {
+    for (const child of Array.from(el.childNodes)) {
+      if (child.nodeType === 1) {
+        if (!SCOUT_SCRAPE_ALLOWED.has(child.tagName)) {
+          // Unwrap disallowed element: keep its children, drop the wrapper.
+          while (child.firstChild) el.insertBefore(child.firstChild, child);
+          child.remove();
+          continue;
+        }
+        for (const attr of Array.from(child.attributes)) {
+          if (child.tagName === "A" && attr.name === "href") {
+            if (!/^https?:\/\//i.test(child.getAttribute("href") || "")) child.removeAttribute("href");
+          } else {
+            child.removeAttribute(attr.name);
+          }
+        }
+        if (child.tagName === "A" && child.getAttribute("href")) {
+          child.setAttribute("target", "_blank");
+          child.setAttribute("rel", "noopener");
+        }
+        walk(child);
+      }
+    }
+  };
+  walk(tpl.content);
+  return tpl.innerHTML;
+}
+
+// Apply the current display mode (scrape | frame) to an open embed wrap.
+// scrape → native rendered answer visible, iframe pushed offscreen but
+// still rendered (so Scout runs + the harvester works). frame → iframe
+// visible, native answer hidden.
+function applyScoutEmbedMode(wrap) {
+  const mode = scoutSettings.scoutDisplay === "frame" ? "frame" : "scrape";
+  wrap.classList.toggle("mode-frame", mode === "frame");
+  wrap.classList.toggle("mode-scrape", mode === "scrape");
+}
+
+// Embed the real Scout chat page. The user's own gesture inside Scout's UI
+// (or the auto-run query on load) carries a genuine user activation, which
+// is what lets the /api/v1/chat fetch succeed. injected/scout-harvest.js
+// runs inside the frame and streams the answer back out; in scrape mode we
+// render that natively, in frame mode we show Scout's own UI directly.
 function runScoutEmbed(query, displayQuery) {
   const chatUrl = `https://scout.yahoo.com/chat?q=${encodeURIComponent(query)}&fr=konchYSG&fr2=konchYSGP`;
   console.log("[YE] Scout embed — loading iframe:", chatUrl);
@@ -2990,6 +3059,10 @@ function runScoutEmbed(query, displayQuery) {
         <button class="scout-embed-frame-close" title="Close" aria-label="Close">&times;</button>
       </div>
     </div>
+    <div class="scout-embed-scraped" aria-live="polite">
+      <div class="scout-embed-scraped-waiting">Asking Scout…</div>
+      <div class="scout-embed-scraped-body"></div>
+    </div>
     <iframe class="scout-embed-frame"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-storage-access-by-user-activation"
             referrerpolicy="origin"
@@ -3001,6 +3074,8 @@ function runScoutEmbed(query, displayQuery) {
   } else {
     contentEl.insertBefore(wrap, contentEl.firstChild);
   }
+
+  applyScoutEmbedMode(wrap);
 
   const frame = wrap.querySelector(".scout-embed-frame");
   const statusEl = wrap.querySelector(".scout-embed-frame-status");
@@ -3469,6 +3544,16 @@ chrome.runtime.onMessage.addListener((msg) => {
   }
   if (msg.type === "scout-harvest-answer") {
     console.log(`[YE][harvest] answer via ${msg.selector} (${msg.text.length} chars):`, msg.text.slice(0, 200));
+    const wrap = document.getElementById("scout-embed-frame-wrap");
+    if (!wrap) return;
+    const waiting = wrap.querySelector(".scout-embed-scraped-waiting");
+    const body = wrap.querySelector(".scout-embed-scraped-body");
+    if (waiting) waiting.style.display = "none";
+    if (body) {
+      // Prefer the cleaned HTML (keeps links/formatting); fall back to text.
+      if (msg.html) body.innerHTML = sanitizeScoutHtml(msg.html);
+      else body.textContent = msg.text || "";
+    }
     return;
   }
 

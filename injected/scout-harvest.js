@@ -117,6 +117,32 @@
     });
   };
 
+  // Produce a lightly-cleaned HTML fragment from the answer node for the
+  // native (scrape) render mode: clone, drop non-content elements, strip
+  // every attribute except href on <a>. The side panel sanitizes again
+  // against an allow-list before inserting, so this is defense-in-depth,
+  // not the only guard.
+  const KILL_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "SVG", "BUTTON", "INPUT", "TEXTAREA", "IFRAME", "FORM", "IMG", "PICTURE", "VIDEO"]);
+  const extractRichHtml = (node) => {
+    let clone;
+    try { clone = node.cloneNode(true); } catch (_) { return ""; }
+    const walk = (el) => {
+      const kids = Array.from(el.childNodes);
+      for (const child of kids) {
+        if (child.nodeType === 1) {
+          if (KILL_TAGS.has(child.tagName)) { child.remove(); continue; }
+          // strip all attributes except href on anchors
+          for (const attr of Array.from(child.attributes)) {
+            if (!(child.tagName === "A" && attr.name === "href")) child.removeAttribute(attr.name);
+          }
+          walk(child);
+        }
+      }
+    };
+    walk(clone);
+    return (clone.innerHTML || "").slice(0, 60000);
+  };
+
   const tick = () => {
     if (looksBroken()) {
       send({ type: "scout-harvest-broken", url: location.href });
@@ -128,7 +154,13 @@
       const text = (found.node.innerText || "").trim();
       if (text && text !== lastText) {
         lastText = text;
-        send({ type: "scout-harvest-answer", text, selector: found.selector, url: location.href });
+        send({
+          type: "scout-harvest-answer",
+          text,
+          html: extractRichHtml(found.node),
+          selector: found.selector,
+          url: location.href,
+        });
       }
     }
   };

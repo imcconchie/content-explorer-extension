@@ -1136,6 +1136,46 @@
       background: var(--color-bg-surface);
     }
 
+    /* Native (scrape) render container */
+    .scout-embed-scraped {
+      padding: 12px 14px 14px;
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--color-text-primary);
+    }
+    .scout-embed-scraped-waiting {
+      font-size: 13px;
+      color: var(--color-text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .scout-embed-scraped-body :is(p, ul, ol) { margin: 0 0 8px; }
+    .scout-embed-scraped-body :is(ul, ol) { padding-left: 20px; }
+    .scout-embed-scraped-body a { color: var(--color-accent); text-decoration: none; }
+    .scout-embed-scraped-body a:hover { text-decoration: underline; }
+    .scout-embed-scraped-body code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+      background: var(--color-bg-page);
+      padding: 1px 4px;
+      border-radius: 4px;
+    }
+
+    /* Mode: scrape (default) — native answer shown, iframe kept rendered but
+       parked offscreen so Scout still runs and the harvester still streams. */
+    .scout-embed-frame-wrap.mode-scrape .scout-embed-scraped { display: block; }
+    .scout-embed-frame-wrap.mode-scrape .scout-embed-frame {
+      position: absolute;
+      left: -99999px;
+      top: 0;
+      width: 400px;
+      height: 640px;
+    }
+    /* Mode: frame — Scout's own UI shown, native answer hidden. */
+    .scout-embed-frame-wrap.mode-frame .scout-embed-scraped { display: none; }
+    .scout-embed-frame-wrap.mode-frame .scout-embed-frame { position: static; }
+
     /* Hide meta-row and partner-line when scout is active — the pinned card
        shows only title + label, and scout-embed is flush beneath it. */
     .article-info.scout-active .meta-row,
@@ -1899,6 +1939,9 @@
     }
     .segmented[data-active="1"]::before { transform: translateX(calc(100% + 2px)); }
     .segmented[data-active="2"]::before { transform: translateX(calc(200% + 4px)); }
+    /* 2-tile variant (Scout answer display): indicator is half-width; the
+       data-active="1" transform above already slides it exactly one tile. */
+    #scout-display-segmented::before { width: calc((100% - 6px) / 2); }
     .segmented-btn {
       flex: 1;
       position: relative;
@@ -1951,6 +1994,13 @@
           </div>
           <div class="settings-divider" aria-hidden="true"></div>
           <div class="settings-header">Scout</div>
+          <div class="settings-row settings-row-segmented" role="radiogroup" aria-label="Scout answer display">
+            <span>Answer display</span>
+            <div class="segmented" id="scout-display-segmented" data-active="0">
+              <button type="button" role="radio" data-scout-display="scrape" class="segmented-btn" aria-checked="true">Native</button>
+              <button type="button" role="radio" data-scout-display="frame" class="segmented-btn" aria-checked="false">Scout UI</button>
+            </div>
+          </div>
           <label class="settings-row">
             <span>Show search button</span>
             <span class="toggle-switch">
