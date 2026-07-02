@@ -15,17 +15,19 @@ Repository facts:
 
 ## Now (in progress)
 
-- **`phase-0-investigation`** — research complete; **Scout MAIN-world workaround implemented, awaiting Iain manual test in Chrome**. Search API v3 proxy vs. defer decision still pending Iain (see Open Questions).
+- **Between phases.** Phase 0 merged to `main` at `28e9a72` (v0.1.4). Phase 1 branch not yet cut; kickoff waiting on Iain's confirm.
+- **Iain's homework:** send `SCOUT_OUTREACH.md` drafts (Slack `#scout-eng` and/or a `SCOUT` JIRA ticket) — Scout inline unblock is now the critical path since client-side workarounds are exhausted.
 
 ## Shipped
 
-_No versioned releases yet — pre-v0.1.0._
+_No versioned CWS releases yet — pre-v0.1.0 CWS submission._
 
-Phase 0 deliverables (on `phase-0-investigation`, not yet merged to `main`):
-- `SEARCH_API.md` — Yahoo Search API v3 identified as the target. Contact `skirk` in Consumer Search Core, precedent APIGTWY-976 (Orion iOS).
-- `SCOUT_FAILURE.md` — full technical state of the Scout inline break (Iain's briefing, not an agent's). Ruled out body/header/session/JS causes; hypothesis is transport-layer / user-activation gating at Yahoo's Envoy edge (`sidekick--mtls-production-usw2`).
-- `SCOUT_OUTREACH.md` — Slack + JIRA drafts to send to Scout eng / sidekick owners.
-- `SCOUT_EMBED.md` — marked SUPERSEDED; retained for UI-contract context.
+**Phase 0 — merged to `main` at `28e9a72`, currently v0.1.4** (running unpacked in Iain's Chrome; not yet on CWS):
+- `SEARCH_API.md` — Yahoo Search API v3 identified. Contact `skirk` in Consumer Search Core, precedent APIGTWY-976 (Orion iOS). Recommendation: thin proxy in Phase 2 (decision pending Iain).
+- `SCOUT_FAILURE.md` + `SCOUT_MAINWORLD.md` + `SCOUT_OUTREACH.md` — full Scout inline diagnosis. MAIN-world workaround built and rejected (Envoy still 403s even from Scout's own realm). Inline disabled behind `SCOUT_INLINE_ENABLED = false` in `sidepanel.js`; Ask Scout / follow-ups / related chips all fall through to new-tab `scout.yahoo.com` via `SCOUT.fallbackUrl`.
+- MAIN-world scaffolding (`injected/scout-bridge.js`, `injected/scout-mainworld.js`, background.js bridge) retained behind the flag — cheap to keep and the fastest re-enable path if Scout/sidekick unblock us.
+- Version stamp mechanism working; per-commit patch bump convention established.
+- `SCOUT_EMBED.md` marked SUPERSEDED (retained for UI-contract context).
 
 ## Known issues / notable failures
 
