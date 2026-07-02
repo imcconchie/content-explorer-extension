@@ -1,5 +1,9 @@
 # SCOUT_MAINWORLD.md — Scout MAIN-world bridge design
 
+> **Result (2026-07-01): hypothesis falsified.** With MAIN-world injection working correctly — bridge script loads, MAIN-world script loads and signals ready, fetch executes from `scout.yahoo.com` origin with cookies — the POST to `/api/v1/chat?fr=sct` **still returns HTTP 403** from Envoy edge. The discriminator is **not** "which realm the fetch originates from." Most likely cause: transient user activation state (fetch inside a `message` event handler carries no user gesture), which even MAIN-world scripts cannot synthesize without the `chrome.debugger` API (which shows a browser warning bar and is not shippable to consumers). Inline is currently short-circuited to a new-tab Scout via `SCOUT_INLINE_ENABLED = false` in `sidepanel.js`. This scaffolding stays in the tree; flip the flag back if Scout / sidekick enable an extension path, or if we find a way to synthesize trusted user activation. Design below is retained for context.
+
+---
+
 Phase 0 fix path for the Scout inline break documented in `SCOUT_FAILURE.md`. Injects the Scout chat fetch into scout.yahoo.com's own JavaScript realm so the request originates from a real Scout tab — inheriting whatever transport-layer / activation-state property Envoy edge is gating on.
 
 ## Problem recap

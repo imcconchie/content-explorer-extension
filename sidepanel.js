@@ -2377,6 +2377,15 @@ const SCOUT = {
   },
 };
 
+// Inline streaming currently short-circuits to a new-tab Scout because
+// Yahoo's Envoy edge rejects the /api/v1/chat POST from any context
+// lacking user activation — including MAIN-world fetches injected via
+// chrome.scripting.executeScript into scout.yahoo.com's own realm.
+// See SCOUT_FAILURE.md and SCOUT_MAINWORLD.md for the investigation.
+// Flip back to true when the Scout / sidekick team enables an extension
+// path or when we find a way to synthesize a trusted user gesture.
+const SCOUT_INLINE_ENABLED = false;
+
 let currentScoutAbort = null;
 
 // Navigation history for Scout inline runs. Each entry is one rendered
@@ -2948,6 +2957,10 @@ function renderFollowupBar(actionsEl, chatId, query) {
 }
 
 async function runScoutInline(query, displayQuery, kind = "overview", opts = {}) {
+  if (!SCOUT_INLINE_ENABLED) {
+    chrome.tabs.create({ url: SCOUT.fallbackUrl(query) });
+    return;
+  }
   const { viaBack = false } = opts;
   hideScoutTopBar();
   const articleCard = document.querySelector(".article-info");

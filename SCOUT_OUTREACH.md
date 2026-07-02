@@ -1,12 +1,16 @@
 # SCOUT_OUTREACH.md — drafts to send
 
-Two message drafts prepared for Phase 0 Scout unblock (see `SCOUT_FAILURE.md` for the full technical state). Send whichever fits — a Slack ask is fastest; a JIRA ticket is more traceable. Both can go out in parallel.
+Two message drafts prepared for Phase 0 Scout unblock (see `SCOUT_FAILURE.md` for the full technical state and `SCOUT_MAINWORLD.md` for the ruled-out workaround). Send whichever fits — a Slack ask is fastest; a JIRA ticket is more traceable. Both can go out in parallel.
+
+**2026-07-01 update:** MAIN-world workaround has been tried and rejected. Fetch executed from `scout.yahoo.com`'s own JavaScript realm (via `chrome.scripting.executeScript({world: "MAIN"})`) with all the "right" headers, cookies, and origin — still 403'd by Envoy. That narrows the discriminator to something the browser only attaches to fetches with transient user activation. Include this in the outreach — it's a stronger asking-point ("even the officially-supported extension MAIN-world injection can't reach the API") than what we had before.
 
 ## Slack — `#scout-eng` (or wherever the Scout frontend team lives)
 
 > Hi — I'm working on the Yahoo Content Guide Chrome extension (side panel that streams inline Scout answers, being merged into the new **Yahoo Everywhere** consumer extension). Since ~2026-05-22, `POST /api/v1/chat?fr=sct` returns HTTP 403 with `content-length: 0` from Envoy edge (`sidekick--mtls-production-usw2.search-aws-sidekick-prod`) for **any script-initiated fetch — even from scout.yahoo.com's own tab console with byte-identical cookies, headers, and body as a working UI submission.** UI-triggered POSTs from the same tab succeed and stream normally.
 >
 > I've ruled out body shape, header replay (Origin/Referer/Sec-Fetch-*), cookie diffs, anti-abuse SDKs (none present in Scout chunks), and JS-layer differences (Vercel AI SDK's `DefaultChatTransport` — no fetch/XHR overrides, no request signing, no client-side telemetry feeds the chat body). Full analysis + repro in `SCOUT_FAILURE.md` on the yahoo-everywhere repo.
+>
+> **Latest datapoint (2026-07-01):** even injecting a fetch into scout.yahoo.com's own JavaScript realm via `chrome.scripting.executeScript({world: "MAIN"})` — with correct Origin, cookies, and page context — returns the same 403. This rules out "which realm the fetch originates from" as the discriminator and points at transient user activation state (fetch inside a `message` event handler has no user gesture) as the likely gate.
 >
 > Two asks:
 >
@@ -45,7 +49,7 @@ UI-initiated POSTs from the same tab with the same session succeed and stream no
 - Private State Tokens / Trust Tokens (none issued for `scout.yahoo.com`)
 - Service Worker interception (no SW registered)
 
-**Hypothesis:** the reject rule is inspecting a transport-layer signal (HTTP/2 stream priority, HPACK dynamic-table state, initiator activation-state) that Chrome differentiates between event-triggered and script-initiated fetches, and Envoy is gating on that signal. Invisible in DevTools by design.
+**Hypothesis (refined 2026-07-01):** the reject rule is inspecting **transient user activation state** — a browser-attached signal that only exists on fetches issued synchronously (or shortly after) a genuine user gesture (KeyboardEvent, PointerEvent, MouseEvent with `isTrusted=true`). Verified: injecting a fetch into scout.yahoo.com's own MAIN-world JavaScript realm via `chrome.scripting.executeScript({world: "MAIN"})` still returns 403, even with correct Origin, cookies, and same-page context. That rules out realm-based gating and points at activation-state as the only remaining differentiator we could construct.
 
 **Asks:**
 
