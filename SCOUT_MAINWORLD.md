@@ -1,6 +1,24 @@
 # SCOUT_MAINWORLD.md — Scout MAIN-world bridge design
 
-> **Result (2026-07-01): hypothesis falsified.** With MAIN-world injection working correctly — bridge script loads, MAIN-world script loads and signals ready, fetch executes from `scout.yahoo.com` origin with cookies — the POST to `/api/v1/chat?fr=sct` **still returns HTTP 403** from Envoy edge. The discriminator is **not** "which realm the fetch originates from." Most likely cause: transient user activation state (fetch inside a `message` event handler carries no user gesture), which even MAIN-world scripts cannot synthesize without the `chrome.debugger` API (which shows a browser warning bar and is not shippable to consumers). Inline is currently short-circuited to a new-tab Scout via `SCOUT_INLINE_ENABLED = false` in `sidepanel.js`. This scaffolding stays in the tree; flip the flag back if Scout / sidekick enable an extension path, or if we find a way to synthesize trusted user activation. Design below is retained for context.
+> **Result (2026-07-01): hypothesis falsified.** With MAIN-world injection working correctly — bridge script loads, MAIN-world script loads and signals ready, fetch executes from `scout.yahoo.com` origin with cookies — the POST to `/api/v1/chat?fr=sct` **still returns HTTP 403** from Envoy edge. The discriminator is **not** "which realm the fetch originates from." Most likely cause: transient user activation state (fetch inside a `message` event handler carries no user gesture), which even MAIN-world scripts cannot synthesize without the `chrome.debugger` API (which shows a browser warning bar and is not shippable to consumers). Inline is currently short-circuited via `SCOUT_INLINE_ENABLED = false` in `sidepanel.js`. This scaffolding stays in the tree; flip the flag back if Scout / sidekick enable an extension path, or if we find a way to synthesize trusted user activation. Design below is retained for context.
+
+---
+
+## Attempt 2 (v0.1.5): iframe embed of the real Scout page
+
+Rather than replay the API, embed the **real** Scout chat page in an `<iframe>` inside the side panel and let the user drive Scout's own UI — so the fetch rides a genuine `isTrusted` gesture in scout.yahoo.com's own context, which is exactly what the API-replay approaches could not produce.
+
+Mechanism:
+- `dnr_rules.json` rule id 2 strips `X-Frame-Options` and `Content-Security-Policy` (and `-report-only`) on scout.yahoo.com **sub_frame** responses, so Scout can be framed. Scoped to sub_frame so the user's normal top-level Scout browsing keeps its CSP.
+- `sidepanel.js` `runScoutEmbed(query)` injects an iframe below the article card, `src = https://scout.yahoo.com/chat?q=<query>&fr=konchYSG&fr2=konchYSGP`, sandboxed `allow-scripts allow-same-origin allow-forms allow-popups allow-storage-access-by-user-activation` (deliberately **no** `allow-top-navigation` so any frame-busting can't escape the panel). Gated behind `SCOUT_EMBED_ENABLED = true`.
+- `injected/scout-harvest.js` (content script, `all_frames: true`, `document_start`) runs inside the framed Scout page and: (1) detects logged-out state, (2) streams the rendered answer text out via `chrome.runtime.sendMessage`, (3) dumps a recon snapshot of candidate answer-DOM selectors + `data-testid`s. Only acts when framed (`window.top !== window.self`) so it never touches a normal Scout tab.
+- The side panel logs harvest messages to console (`[YE][harvest] …`) — for this first cut the iframe shows Scout's own UI directly; the harvest stream is recon toward a future restyle into our own UI.
+
+**Primary risk — third-party cookie partitioning.** The framed Scout is cross-site to the `chrome-extension://` top origin. If `A1`/`A3`/`A1S` are `SameSite=Lax`, they won't be sent on the cross-site iframe load and Scout renders logged-out (sign-in wall) → no answer. The harvester detects this and the panel shows "Scout loaded logged-out (cookie issue)". If that's what we see, the iframe path is dead for the same underlying reason and the only remaining option is:
+
+## Attempt 3 (not built): chrome.debugger trusted-gesture on the hidden tab
+
+Definitive but **not consumer-shippable** (shows the "Yahoo Everywhere started debugging this browser" infobar; needs the scary `debugger` permission). Attach `chrome.debugger` to a hidden **top-level** scout.yahoo.com tab (first-party cookies → no partitioning issue), use CDP `Input.dispatchMouseEvent` / `Input.insertText` to drive Scout's real send button (these events are `isTrusted` and grant transient activation), then harvest the answer from Scout's DOM via the MAIN-world reader. Build this only if (a) the iframe embed is logged-out AND (b) we accept dev-mode-only distribution, OR as a one-off proof that activation is truly the gate.
 
 ---
 

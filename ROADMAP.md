@@ -15,8 +15,8 @@ Repository facts:
 
 ## Now (in progress)
 
-- **Between phases.** Phase 0 merged to `main` at `28e9a72` (v0.1.4). Phase 1 branch not yet cut; kickoff waiting on Iain's confirm.
-- **Iain's homework:** send `SCOUT_OUTREACH.md` drafts (Slack `#scout-eng` and/or a `SCOUT` JIRA ticket) — Scout inline unblock is now the critical path since client-side workarounds are exhausted.
+- **Scout iframe-embed experiment (v0.1.5, branch `scout-iframe-embed`).** Last-ditch inline attempt: embed the real Scout chat page in an iframe so the user's own gesture drives the fetch (see `SCOUT_MAINWORLD.md` Attempt 2). Awaiting Iain's test — the go/no-go signal is whether Scout loads logged-in inside the frame (third-party-cookie risk). Console shows `[YE][harvest]` recon; a logged-out result kills this path and points to the chrome.debugger route (Attempt 3, dev-only).
+- **Iain's homework:** send `SCOUT_OUTREACH.md` drafts (Slack `#scout-eng` and/or a `SCOUT` JIRA ticket) — still the critical path regardless of how the iframe test lands.
 
 ## Shipped
 

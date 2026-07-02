@@ -2386,6 +2386,17 @@ const SCOUT = {
 // path or when we find a way to synthesize a trusted user gesture.
 const SCOUT_INLINE_ENABLED = false;
 
+// Experimental inline path: embed the REAL Scout chat page in an iframe
+// inside the side panel (DNR strips X-Frame-Options / CSP frame-ancestors
+// so it can be framed). When the user interacts with Scout's own UI inside
+// the frame, the /api/v1/chat request rides a genuine user gesture in
+// scout.yahoo.com's context — the one thing MAIN-world injection could not
+// fake. injected/scout-harvest.js runs inside the frame to (a) report
+// logged-out state and (b) stream the rendered answer back out for a future
+// restyle. Main risk: third-party-cookie partitioning may load Scout
+// logged-out. See SCOUT_MAINWORLD.md.
+const SCOUT_EMBED_ENABLED = true;
+
 let currentScoutAbort = null;
 
 // Navigation history for Scout inline runs. Each entry is one rendered
@@ -2956,8 +2967,64 @@ function renderFollowupBar(actionsEl, chatId, query) {
   }
 }
 
+// Embed the real Scout chat page in an iframe below the article card.
+// The user interacts with Scout's own UI, so its fetch carries a genuine
+// user gesture. scout-harvest.js (all_frames) reports what it sees.
+function runScoutEmbed(query, displayQuery) {
+  const chatUrl = `https://scout.yahoo.com/chat?q=${encodeURIComponent(query)}&fr=konchYSG&fr2=konchYSGP`;
+  console.log("[YE] Scout embed — loading iframe:", chatUrl);
+
+  document.getElementById("scout-embed-frame-wrap")?.remove();
+
+  const articleCard = document.querySelector(".article-info");
+  const wrap = document.createElement("div");
+  wrap.id = "scout-embed-frame-wrap";
+  wrap.className = "scout-embed-frame-wrap";
+  wrap.innerHTML = `
+    <div class="scout-embed-frame-header">
+      ${SCOUT_STAR_SVG}
+      <span class="scout-embed-frame-title">${escapeHtml(displayQuery || "Scout")}</span>
+      <span class="scout-embed-frame-status" aria-live="polite">Loading…</span>
+      <div class="scout-embed-frame-actions">
+        <button class="scout-embed-frame-open" title="Open in new tab" aria-label="Open in new tab">&#8599;</button>
+        <button class="scout-embed-frame-close" title="Close" aria-label="Close">&times;</button>
+      </div>
+    </div>
+    <iframe class="scout-embed-frame"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-storage-access-by-user-activation"
+            referrerpolicy="origin"
+            title="Yahoo Scout"></iframe>
+  `;
+
+  if (articleCard && articleCard.parentNode) {
+    articleCard.insertAdjacentElement("afterend", wrap);
+  } else {
+    contentEl.insertBefore(wrap, contentEl.firstChild);
+  }
+
+  const frame = wrap.querySelector(".scout-embed-frame");
+  const statusEl = wrap.querySelector(".scout-embed-frame-status");
+  frame.src = chatUrl;
+
+  let loaded = false;
+  frame.addEventListener("load", () => { loaded = true; statusEl.textContent = ""; });
+  // If the frame never fires load (blocked, X-Frame-Options survived), warn.
+  setTimeout(() => {
+    if (!loaded) statusEl.textContent = "Frame blocked — try Open in new tab";
+  }, 6000);
+
+  wrap.querySelector(".scout-embed-frame-close").addEventListener("click", () => wrap.remove());
+  wrap.querySelector(".scout-embed-frame-open").addEventListener("click", () => {
+    chrome.tabs.create({ url: chatUrl });
+  });
+}
+
 async function runScoutInline(query, displayQuery, kind = "overview", opts = {}) {
   if (!SCOUT_INLINE_ENABLED) {
+    if (SCOUT_EMBED_ENABLED) {
+      runScoutEmbed(query, displayQuery);
+      return;
+    }
     const url = SCOUT.fallbackUrl(query);
     console.log("[YE] Scout inline disabled — opening fallback tab:", url);
     try {
@@ -3377,6 +3444,34 @@ document.addEventListener("error", (e) => {
 // The MutationObserver watcher (injected into the page) sends this message
 // when it detects a paywall overlay being added to the DOM after page load.
 chrome.runtime.onMessage.addListener((msg) => {
+  // --- Scout iframe-embed harvest (recon + logged-out detection) ---
+  // These come from injected/scout-harvest.js running inside the embedded
+  // Scout iframe. For now we log them so a live test run tells us whether
+  // cookies survive and what the real answer-DOM selectors are. Streamed
+  // answer text is captured but not yet re-rendered into our own UI.
+  if (msg.type === "scout-harvest-recon") {
+    console.log("[YE][harvest] RECON", {
+      url: msg.url,
+      loggedOut: msg.loggedOut,
+      bodyLen: msg.bodyLen,
+      candidates: msg.candidates,
+      testids: msg.testids,
+    });
+    const statusEl = document.querySelector("#scout-embed-frame-wrap .scout-embed-frame-status");
+    if (statusEl && msg.loggedOut) statusEl.textContent = "Scout loaded logged-out (cookie issue)";
+    return;
+  }
+  if (msg.type === "scout-harvest-loggedout") {
+    console.warn("[YE][harvest] Scout iframe is LOGGED OUT — third-party cookie partitioning likely blocking A1/A3/A1S:", msg.url);
+    const statusEl = document.querySelector("#scout-embed-frame-wrap .scout-embed-frame-status");
+    if (statusEl) statusEl.textContent = "Scout loaded logged-out (cookie issue)";
+    return;
+  }
+  if (msg.type === "scout-harvest-answer") {
+    console.log(`[YE][harvest] answer via ${msg.selector} (${msg.text.length} chars):`, msg.text.slice(0, 200));
+    return;
+  }
+
   if (msg.action === "paywallDetected") {
     // Flip badge → "Paywall" (could be in "free" or "checking" state)
     const badge = document.querySelector(".paywall-badge.free, .paywall-badge.checking, .paywall-badge.limited");

@@ -1082,6 +1082,60 @@
       margin-bottom: 10px;
     }
 
+    /* Experimental iframe embed of the real Scout chat page. */
+    .scout-embed-frame-wrap {
+      animation: scout-embed-fade-in 0.2s ease-out;
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      border-radius: 12px;
+      margin-bottom: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .scout-embed-frame-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--color-border);
+    }
+    .scout-embed-frame-header svg { width: 16px; height: 16px; flex-shrink: 0; }
+    .scout-embed-frame-title {
+      font-weight: 600;
+      font-size: 13px;
+      color: var(--color-text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 45%;
+    }
+    .scout-embed-frame-status {
+      flex: 1;
+      font-size: 11px;
+      color: var(--color-text-secondary);
+      opacity: 0.8;
+    }
+    .scout-embed-frame-actions { display: flex; gap: 4px; flex-shrink: 0; }
+    .scout-embed-frame-actions button {
+      background: none;
+      border: none;
+      cursor: pointer;
+      font-size: 15px;
+      line-height: 1;
+      padding: 4px 6px;
+      border-radius: 6px;
+      color: var(--color-text-secondary);
+    }
+    .scout-embed-frame-actions button:hover { background: var(--color-bg-hover, rgba(0,0,0,0.06)); }
+    .scout-embed-frame {
+      width: 100%;
+      height: 520px;
+      border: none;
+      display: block;
+      background: var(--color-bg-surface);
+    }
+
     /* Hide meta-row and partner-line when scout is active — the pinned card
        shows only title + label, and scout-embed is flush beneath it. */
     .article-info.scout-active .meta-row,
