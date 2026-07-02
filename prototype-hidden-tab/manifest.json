@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "Scout Inline Prototype (hidden-tab)",
+  "version": "0.0.1",
+  "description": "R&D prototype: run Scout queries inline in the sidepanel by scraping a hidden tab.",
+  "minimum_chrome_version": "114",
+
+  "permissions": ["scripting", "sidePanel", "tabs"],
+  "host_permissions": ["https://*.yahoo.com/*"],
+
+  "action": {
+    "default_title": "Scout Inline Prototype"
+  },
+
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+
+  "background": {
+    "service_worker": "background.js"
+  },
+
+  "content_scripts": [
+    {
+      "matches": ["https://scout.yahoo.com/chat*"],
+      "js": ["scout-content.js"],
+      "run_at": "document_start",
+      "world": "ISOLATED",
+      "all_frames": false
+    },
+    {
+      "matches": ["https://scout.yahoo.com/chat*"],
+      "js": ["scout-main.js"],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    }
+  ]
+}

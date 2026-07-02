@@ -1,0 +1,1304 @@
+// Known Yahoo News aggregation partners — articles from these sources
+// are commonly syndicated and available for free on Yahoo News.
+// Hostname Set for exact matching (no false positives from substring overlap).
+const PARTNER_HOSTNAMES = new Set([
+  "reuters.com", "apnews.com", "bloomberg.com", "businessinsider.com",
+  "insider.com", "theatlantic.com", "washingtonpost.com", "wsj.com",
+  "nytimes.com", "barrons.com", "marketwatch.com", "usatoday.com",
+  "latimes.com", "chicagotribune.com", "sfchronicle.com", "bostonglobe.com",
+  "thehill.com", "politico.com", "thedailybeast.com", "fortune.com",
+  "time.com", "newsweek.com", "vanityfair.com", "wired.com",
+  "arstechnica.com", "techcrunch.com", "engadget.com", "mashable.com",
+  "thestreet.com", "investopedia.com", "motleyfool.com", "benzinga.com",
+  "deadline.com", "variety.com", "hollywoodreporter.com", "rollingstone.com",
+  "people.com", "eonline.com", "huffpost.com", "tmz.com",
+]);
+
+// Display name → hostname map for when source is a name, not a domain.
+const PARTNER_NAME_TO_HOST = new Map([
+  ["reuters", "reuters.com"], ["ap news", "apnews.com"],
+  ["associated press", "apnews.com"], ["bloomberg", "bloomberg.com"],
+  ["business insider", "businessinsider.com"], ["the atlantic", "theatlantic.com"],
+  ["washington post", "washingtonpost.com"], ["wall street journal", "wsj.com"],
+  ["new york times", "nytimes.com"], ["barron's", "barrons.com"],
+  ["usa today", "usatoday.com"], ["los angeles times", "latimes.com"],
+  ["boston globe", "bostonglobe.com"], ["the hill", "thehill.com"],
+  ["politico", "politico.com"], ["daily beast", "thedailybeast.com"],
+  ["fortune", "fortune.com"], ["time", "time.com"],
+  ["newsweek", "newsweek.com"], ["vanity fair", "vanityfair.com"],
+  ["wired", "wired.com"], ["ars technica", "arstechnica.com"],
+  ["techcrunch", "techcrunch.com"], ["engadget", "engadget.com"],
+  ["motley fool", "motleyfool.com"], ["huffington post", "huffpost.com"],
+  ["tmz", "tmz.com"],
+]);
+
+function isKnownPartner(source) {
+  const s = source.toLowerCase().replace(/^www\./, "").trim();
+  // Direct hostname match
+  if (PARTNER_HOSTNAMES.has(s)) return true;
+  // Display name match
+  if (PARTNER_NAME_TO_HOST.has(s)) return true;
+  // Extract hostname if source looks like a URL or domain
+  if (s.includes(".")) {
+    try {
+      const host = s.includes("://") ? new URL(s).hostname.replace(/^www\./, "") : s;
+      if (PARTNER_HOSTNAMES.has(host)) return true;
+    } catch {}
+  }
+  return false;
+}
+
+// --- Stop words shared across query building and relevance scoring ---
+const STOP_WORDS = new Set([
+  "a","an","the","and","or","but","in","on","at","to","for","of","with",
+  "by","from","is","are","was","were","be","been","has","have","had",
+  "that","this","it","its","says","said","will","would","could","can",
+  "who","what","how","why","when","where","after","before","over","into",
+  "about","than","their","they","he","she","his","her","new","more",
+  "not","all","up","out","just","also","may","being","some","do","does",
+]);
+
+// Extract meaningful keywords from text (lowercase, no stop words, length > 2)
+function extractKeywords(text) {
+  return text
+    .toLowerCase()
+    .replace(/[^\w\s'-]/g, " ")
+    .replace(/['''""`]/g, "")          // strip all quote variants (curly, straight, backtick)
+    .split(/\s+/)
+    .map((w) => w.replace(/'s$/, ""))  // normalize possessives: "hachette's" → "hachette"
+    .filter((w) => w.length > 2 && !STOP_WORDS.has(w));
+}
+
+// Normalize a title: strip trailing " - Source", curly quotes → straight, etc.
+function cleanForSearch(title) {
+  return title
+    .replace(/\s+[-–—|]\s+[A-Z][\w\s.''\u2019]{0,35}$/, "")
+    .replace(/[\u2018\u2019\u0060\u00B4]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2014\u2013]/g, "-")
+    .trim();
+}
+
+// Build a short, focused search query from a headline.
+// Yahoo search works best with ~5-8 distinctive words, unquoted.
+function buildSearchQuery(title) {
+  const cleaned = cleanForSearch(title);
+  const words = extractKeywords(cleaned);
+  // Take the first 6 meaningful words
+  return words.slice(0, 6).join(" ");
+}
+
+// Build a broader keyword set from ALL title candidates (h1, og:title, etc.)
+// This produces a richer query that works across different headline framings
+// of the same story (e.g., TMZ vs Men's Journal on same topic).
+function buildCombinedKeywords(titleCandidates) {
+  const allWords = new Set();
+  for (const t of titleCandidates) {
+    for (const w of extractKeywords(cleanForSearch(t))) {
+      allWords.add(w);
+    }
+  }
+  // Prioritize longer/more distinctive words, take up to 8
+  return [...allWords]
+    .sort((a, b) => b.length - a.length)
+    .slice(0, 8)
+    .join(" ");
+}
+
+// --- Bounded cache with automatic cleanup ---
+const MAX_CACHE_ENTRIES = 30;
+const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+const searchCache = new Map();
+const resultsCache = new Map();
+
+function cacheSet(cache, key, value) {
+  // Prune expired entries when cache gets large
+  if (cache.size >= MAX_CACHE_ENTRIES) {
+    const now = Date.now();
+    for (const [k, v] of cache) {
+      if (now - v.time >= CACHE_TTL) cache.delete(k);
+    }
+    // If still over limit, remove oldest entries
+    while (cache.size >= MAX_CACHE_ENTRIES) {
+      const firstKey = cache.keys().next().value;
+      cache.delete(firstKey);
+    }
+  }
+  cache.set(key, { ...value, time: Date.now() });
+}
+
+function cacheGet(cache, key) {
+  const entry = cache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.time >= CACHE_TTL) {
+    cache.delete(key);
+    return null;
+  }
+  return entry;
+}
+
+// --- Fetch with timeout and abort support ---
+let currentSearchAbort = null;
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const signals = [controller.signal];
+  if (options.signal) signals.push(options.signal);
+  const combinedSignal = signals.length > 1
+    ? AbortSignal.any(signals)
+    : controller.signal;
+  try {
+    const response = await fetch(url, {
+      ...options,
+      signal: combinedSignal,
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// --- In-flight request deduplication ---
+// Prevents duplicate network requests when multiple init() calls fire before
+// the first completes (e.g., rapid tab switches).
+const inflight = new Map();
+
+function deduplicatedFetch(key, fetchFn) {
+  if (inflight.has(key)) return inflight.get(key);
+  const promise = fetchFn().finally(() => inflight.delete(key));
+  inflight.set(key, promise);
+  return promise;
+}
+
+// --- Fetch functions ---
+
+async function fetchWebSearch(query, signal) {
+  const cacheKey = "web:" + query.toLowerCase().trim();
+  const cached = cacheGet(searchCache, cacheKey);
+  if (cached) return cached.html;
+
+  return deduplicatedFetch(cacheKey, async () => {
+    const url = `https://search.yahoo.com/search?p=${encodeURIComponent(query)}`;
+    const response = await fetchWithTimeout(url, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+        "Accept": "text/html,application/xhtml+xml",
+        "Accept-Language": "en-US,en;q=0.9",
+      },
+      signal,
+    });
+    const html = await response.text();
+    cacheSet(searchCache, cacheKey, { html });
+    return html;
+  });
+}
+
+async function fetchNewsSearch(query, signal) {
+  const cacheKey = "news:" + query.toLowerCase().trim();
+  const cached = cacheGet(searchCache, cacheKey);
+  if (cached) return cached.html;
+
+  return deduplicatedFetch(cacheKey, async () => {
+    const url = `https://news.search.yahoo.com/search?p=${encodeURIComponent(query)}`;
+    const response = await fetchWithTimeout(url, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+        "Accept": "text/html,application/xhtml+xml",
+        "Accept-Language": "en-US,en;q=0.9",
+      },
+      signal,
+    });
+    const html = await response.text();
+    cacheSet(searchCache, cacheKey, { html });
+    return html;
+  });
+}
+
+async function fetchVideoSearch(query, signal) {
+  const cacheKey = "video:" + query.toLowerCase().trim();
+  const cached = cacheGet(searchCache, cacheKey);
+  if (cached) return cached.html;
+
+  return deduplicatedFetch(cacheKey, async () => {
+    const url = `https://video.search.yahoo.com/search/video?p=${encodeURIComponent(query)}`;
+    const response = await fetchWithTimeout(url, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+        "Accept": "text/html,application/xhtml+xml",
+        "Accept-Language": "en-US,en;q=0.9",
+      },
+      // video.search.yahoo.com serves a different SRP (no <li class="vr vres">
+      // grid) when Yahoo session cookies are attached. Force an anonymous
+      // request so the parser sees the standard markup.
+      credentials: "omit",
+      signal,
+    });
+    const html = await response.text();
+    cacheSet(searchCache, cacheKey, { html });
+    return html;
+  });
+}
+
+// --- Article enrichment via CaaS Data API + NCP (comment count) ---
+// CaaS provides: thumbnail, provider, title (primary source)
+// NCP provides: commentCount (only source for exact counts)
+// Both run in parallel; NCP serves as full fallback if CaaS fails.
+
+async function fetchCaasData(uuid) {
+  const cacheKey = "caas:" + uuid;
+  const cached = cacheGet(searchCache, cacheKey);
+  if (cached) return cached.data;
+
+  return deduplicatedFetch(cacheKey, async () => {
+    const url = `https://www.yahoo.com/caas/content/article/dataApi?uuid=${uuid}&appid=news_web&lang=en-US&region=US&site=news`;
+    const response = await fetchWithTimeout(url);
+    const json = await response.json();
+
+    const cm = json?.items?.[0]?.data?.contentMeta;
+    const seo = cm?.seoMeta;
+    const attrProvider = cm?.attribution?.provider;
+    const primaryImage = cm?.contentImages?.primaryImage;
+    const coverImage = cm?.contentCover?.cover?.size;
+
+    const provider = attrProvider?.name || null;
+    const title = seo?.title || seo?.socialHeadline || null;
+    const thumbnail = primaryImage?.resized?.url
+      || primaryImage?.original?.url
+      || coverImage?.resized?.url
+      || seo?.ogTags?.["og:image"]
+      || null;
+    // CaaS may include comment count in engagement data — extract as NCP fallback
+    const commentCount = cm?.engagement?.commentCount
+      ?? cm?.commentCount
+      ?? json?.items?.[0]?.data?.commentCount
+      ?? null;
+
+    // Premium tier detection from CaaS content tags
+    const contentTags = cm?.contentTags?.normalizedTags?.yfinance;
+    const premiumTier = contentTags?.premium?.[0] ? "premium"
+      : contentTags?.["premium-free"]?.[0] ? "free-premium"
+      : null;
+    const isHosted = cm?.isHosted ?? null;
+    const commentsAllowed = cm?.commentsAllowed ?? null;
+    const canonicalUrl = seo?.canonicalUrl || null;
+    const providerContentUrl = seo?.providerContentUrl || null;
+
+    const data = { thumbnail, provider, title, commentCount, premiumTier, isHosted, commentsAllowed, canonicalUrl, providerContentUrl };
+    cacheSet(searchCache, cacheKey, { data });
+    return data;
+  });
+}
+
+async function fetchNcpCommentCount(uuid) {
+  const cacheKey = "ncp:" + uuid;
+  const cached = cacheGet(searchCache, cacheKey);
+  if (cached) return cached.data;
+
+  return deduplicatedFetch(cacheKey, async () => {
+    const url = `https://ncp-gw-dailymail.media.yahoo.com/api/v1/gql/content_view?namespace=dailymail&id=deeplink&version=v2&uuid=${uuid}&imageTags=110x110`;
+    const response = await fetchWithTimeout(url);
+    const json = await response.json();
+
+    const content = json?.data?.contents?.[0]?.content;
+    const data = { count: content?.commentCount ?? null };
+    cacheSet(searchCache, cacheKey, { data });
+    return data;
+  });
+}
+
+// Full NCP fallback — used when CaaS fails, preserves original enrichment behavior
+async function fetchNcpFallback(uuid) {
+  const cacheKey = "ncp-full:" + uuid;
+  const cached = cacheGet(searchCache, cacheKey);
+  if (cached) return cached.data;
+
+  return deduplicatedFetch(cacheKey, async () => {
+    const url = `https://ncp-gw-dailymail.media.yahoo.com/api/v1/gql/content_view?namespace=dailymail&id=deeplink&version=v2&uuid=${uuid}&imageTags=110x110`;
+    const response = await fetchWithTimeout(url);
+    const json = await response.json();
+
+    const content = json?.data?.contents?.[0]?.content;
+    const resolutions = content?.thumbnail?.resolutions;
+    const thumb110 = resolutions?.find((r) => r.tag === "110x110" || (r.width === 110 && r.height === 110));
+    const provider = content?.provider?.displayName || content?.provider?.name || null;
+    const title = content?.title || null;
+    const data = {
+      count: content?.commentCount ?? null,
+      thumbnail: thumb110?.url || resolutions?.[0]?.url || content?.thumbnail?.originalUrl || null,
+      provider,
+      title,
+    };
+    cacheSet(searchCache, cacheKey, { data });
+    return data;
+  });
+}
+
+// Parallel orchestrator — CaaS for thumbnail/provider/title, NCP for comment count
+async function fetchEnrichedArticleData(uuid) {
+  const [caasResult, ncpResult] = await Promise.allSettled([
+    fetchCaasData(uuid),
+    fetchNcpCommentCount(uuid),
+  ]);
+
+  const caas = caasResult.status === "fulfilled" ? caasResult.value : null;
+  const ncp = ncpResult.status === "fulfilled" ? ncpResult.value : null;
+
+  // Happy path: CaaS provides thumbnail/provider/title, NCP provides comment count.
+  // Use || (not ??) so that a stale NCP count of 0 falls through to CaaS/HTML fallback.
+  if (caas) {
+    return {
+      count: ncp?.count || caas.commentCount || null,
+      thumbnail: caas.thumbnail,
+      provider: caas.provider,
+      title: caas.title,
+      premiumTier: caas.premiumTier,
+      isHosted: caas.isHosted,
+      commentsAllowed: caas.commentsAllowed,
+      canonicalUrl: caas.canonicalUrl,
+      providerContentUrl: caas.providerContentUrl,
+    };
+  }
+
+  // CaaS failed — full NCP fallback (identical to pre-migration behavior)
+  return fetchNcpFallback(uuid);
+}
+
+// --- Main search orchestrator ---
+// First query: web + news in parallel (2 fetches). News provides viaYahoo signals.
+// Second query (if needed): web only (1 fetch). Stops when 5+ results.
+// Typical: 2 fetches. Max: 3 fetches.
+
+async function searchYahoo(title, titleCandidates, signal) {
+  const cleanTitle = cleanForSearch(title);
+
+  // Check results cache — consistent results within TTL window
+  const resultsCacheKey = cleanTitle.toLowerCase().trim();
+  const cached = cacheGet(resultsCache, resultsCacheKey);
+  if (cached) return cached.data;
+
+  let allResults = [];
+  let videoResults = [];
+  let searchUrl = "";
+
+  // Build queries from title candidates
+  const queries = [];
+
+  // Query 1: Primary title keywords (most reliable)
+  queries.push(buildSearchQuery(cleanTitle));
+
+  // Query 2: Combined keywords from ALL title candidates (broader coverage)
+  // This helps when TMZ and Men's Journal frame the same story differently
+  if (titleCandidates && titleCandidates.length > 0) {
+    const combined = buildCombinedKeywords(titleCandidates);
+    if (combined && combined !== queries[0]) {
+      queries.push(combined);
+    }
+  }
+
+  // De-duplicate queries
+  const uniqueQueries = [...new Set(queries)];
+
+  const seenUrls = new Set();
+
+  for (let i = 0; i < uniqueQueries.length; i++) {
+    const q = uniqueQueries[i];
+    try {
+      // First query: fetch BOTH web + news in parallel (news has viaYahoo signals)
+      // Subsequent queries: web only (news rarely adds new results for alt queries)
+      let webResults = [];
+      let newsResults = [];
+
+      if (i === 0) {
+        const [webResult, newsResult, videoResult] = await Promise.allSettled([
+          fetchWebSearch(q, signal),
+          fetchNewsSearch(q, signal),
+          fetchVideoSearch(q, signal),
+        ]);
+        if (webResult.status === "fulfilled") {
+          webResults = parseWebSearchResults(webResult.value, cleanTitle);
+        }
+        if (newsResult.status === "fulfilled") {
+          newsResults = parseNewsResults(newsResult.value, cleanTitle);
+        }
+        if (videoResult.status === "fulfilled") {
+          videoResults = parseVideoResults(videoResult.value, cleanTitle);
+        }
+      } else {
+        const webHtml = await fetchWebSearch(q, signal);
+        webResults = parseWebSearchResults(webHtml, cleanTitle);
+      }
+
+      if (!searchUrl) {
+        searchUrl = `https://search.yahoo.com/search?p=${encodeURIComponent(q)}&fr=konchYSG&fr2=konchYSGP`;
+      }
+
+      // Index news results for viaYahoo cross-reference
+      const newsIndex = new Map();
+      for (const r of newsResults) {
+        newsIndex.set(r.url.split("?")[0].split(";")[0], r);
+      }
+
+      // Merge: news results first (for viaYahoo priority), then web results
+      for (const r of [...newsResults, ...webResults]) {
+        const cleanUrl = r.url.split(";")[0].split("?")[0];
+
+        if (seenUrls.has(cleanUrl)) {
+          // Upgrade existing result's viaYahoo if new version has it
+          if (r.viaYahoo) {
+            const existing = allResults.find(
+              (e) => e.url.split(";")[0].split("?")[0] === cleanUrl
+            );
+            if (existing && !existing.viaYahoo) {
+              existing.viaYahoo = true;
+              if (r.source) existing.source = r.source;
+            }
+          }
+          continue;
+        }
+        seenUrls.add(cleanUrl);
+
+        // Cross-reference: apply news viaYahoo signal to web results
+        const newsVersion = newsIndex.get(cleanUrl);
+        if (newsVersion && !r.viaYahoo) {
+          r.viaYahoo = newsVersion.viaYahoo;
+          if (newsVersion.source && !r.source) r.source = newsVersion.source;
+        }
+
+        allResults.push(r);
+      }
+
+      // Stop if we have enough results
+      if (allResults.length >= 5) break;
+    } catch {
+      // continue to next query
+    }
+  }
+
+  const result = { results: allResults, videoResults, searchUrl, cleanTitle };
+  cacheSet(resultsCache, resultsCacheKey, { data: result });
+  return result;
+}
+
+// --- HTML entity decoding ---
+// Runs in a service worker (no DOM), so we can't use DOMParser.
+const HTML_ENTITIES = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
+  middot: "\u00B7", bull: "\u2022", hellip: "\u2026",
+  mdash: "\u2014", ndash: "\u2013", dash: "\u2010",
+  lsquo: "\u2018", rsquo: "\u2019", ldquo: "\u201C", rdquo: "\u201D",
+  laquo: "\u00AB", raquo: "\u00BB",
+  copy: "\u00A9", reg: "\u00AE", trade: "\u2122", deg: "\u00B0",
+  times: "\u00D7", divide: "\u00F7", plusmn: "\u00B1",
+  micro: "\u00B5", para: "\u00B6", sect: "\u00A7",
+  iexcl: "\u00A1", iquest: "\u00BF", cent: "\u00A2",
+  pound: "\u00A3", yen: "\u00A5", euro: "\u20AC",
+  frac12: "\u00BD", frac14: "\u00BC", frac34: "\u00BE",
+};
+
+function decodeHtmlEntities(str) {
+  return str
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(parseInt(dec, 10)))
+    .replace(/&([a-zA-Z]+);/g, (full, name) => HTML_ENTITIES[name] || HTML_ENTITIES[name.toLowerCase()] || full);
+}
+
+// Fix UTF-8 mojibake — common curly quotes/dashes encoded as UTF-8 bytes but decoded as Latin-1
+function fixMojibake(str) {
+  return str
+    .replace(/\u00e2\u0080\u0098/g, "\u2018")   // ' left single quote
+    .replace(/\u00e2\u0080\u0099/g, "\u2019")   // ' right single quote
+    .replace(/\u00e2\u0080\u009c/g, "\u201C")   // " left double quote
+    .replace(/\u00e2\u0080\u009d/g, "\u201D")   // " right double quote
+    .replace(/\u00e2\u0080\u0093/g, "\u2013")   // – en dash
+    .replace(/\u00e2\u0080\u0094/g, "\u2014")   // — em dash
+    .replace(/\u00e2\u0080\u00a6/g, "\u2026")   // … ellipsis
+    .replace(/\u00c2\u00a0/g, " ")               // non-breaking space
+    .replace(/â€™/g, "\u2019")                   // raw mojibake right quote
+    .replace(/â€˜/g, "\u2018")                   // raw mojibake left quote
+    .replace(/â€œ/g, "\u201C")                   // raw mojibake left double quote
+    .replace(/â€[^a-zA-Z]/g, "\u201D")          // raw mojibake right double quote (â€ followed by non-alpha)
+    .replace(/â€"/g, "\u2014")                   // raw mojibake em dash
+    .replace(/â€"/g, "\u2013");                  // raw mojibake en dash
+}
+
+// --- URL utilities ---
+
+function decodeYahooRedirectUrl(href) {
+  const ruMatch = href.match(/\/RU=(.*?)\/RK=/);
+  if (ruMatch) {
+    try { return decodeURIComponent(ruMatch[1]); } catch { return href; }
+  }
+  return href;
+}
+
+function isYahooUrl(url) {
+  try { return new URL(url).hostname.endsWith("yahoo.com"); }
+  catch { return false; }
+}
+
+function isArticleUrl(url) {
+  if (!url) return false;
+  const skip = ["/search", "/preferences", "login", "signup", "/trending", "/tagged"];
+  return !skip.some((s) => url.includes(s));
+}
+
+// Extract article UUID + thumbnail from a Yahoo article page.
+// Try URL first (some Yahoo URLs embed UUIDs), then fetch the page.
+async function extractArticleInfo(url) {
+  const uuidPattern = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+
+  // Check cache
+  const cacheKey = "articleinfo:" + url.split("?")[0];
+  const cached = cacheGet(searchCache, cacheKey);
+  if (cached) return cached.info;
+
+  // Fast path: UUID in URL (still need to fetch for thumbnail)
+  const urlMatch = url.match(uuidPattern);
+
+  return deduplicatedFetch(cacheKey, async () => {
+    try {
+      const response = await fetchWithTimeout(url, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+          "Accept": "text/html",
+        },
+      });
+      const html = await response.text();
+      const uuidMatch = html.match(/yahoo:\/\/article\/view\?uuid=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i)
+        || html.match(/uuid[\\":\s]+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i)
+        || html.match(/data-uuid="([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/i)
+        || html.match(/contentId[\\":\s]+[\\"]*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i)
+        || html.match(/caas[_-]?content[_-]?id[\\":\s]+[\\"]*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+      const ogImage = html.match(/<meta[^>]*property="og:image"[^>]*content="([^"]+)"/i)
+        || html.match(/<meta[^>]*content="([^"]+)"[^>]*property="og:image"/i);
+
+      // Extract comment count from HTML as fallback for when NCP/CaaS are unavailable.
+      // Try multiple patterns — Yahoo pages embed counts in JSON, data attributes, and text.
+      let htmlCommentCount = null;
+      const ccMatch = html.match(/"commentCount"\s*:\s*(\d+)/)
+        || html.match(/"comment_count"\s*:\s*(\d+)/)
+        || html.match(/"commentsCount"\s*:\s*(\d+)/)
+        || html.match(/data-comment-count="(\d+)"/)
+        || html.match(/aria-label="(\d+)\s+comments?"/i)
+        || html.match(/>(\d+)\s+comments?\s*</i)
+        || html.match(/>(\d+)\s+comments?\s*\(/i);
+      if (ccMatch) htmlCommentCount = parseInt(ccMatch[1], 10) || null;
+
+      const info = {
+        uuid: uuidMatch ? uuidMatch[1] : (urlMatch ? urlMatch[1] : null),
+        thumbnail: ogImage ? ogImage[1] : null,
+        commentCount: htmlCommentCount,
+      };
+      cacheSet(searchCache, cacheKey, { info });
+      return info;
+    } catch {
+      return { uuid: urlMatch ? urlMatch[1] : null, thumbnail: null, commentCount: null };
+    }
+  });
+}
+
+// --- Source extraction from news search HTML ---
+
+function parseSourceString(raw) {
+  if (!raw) return { name: "", viaYahoo: false };
+  let decoded = decodeHtmlEntities(raw);
+  const viaYahoo = /via\s+Yahoo/i.test(decoded);
+  let name = decoded
+    .replace(/\s*[·•\u00B7\-–—]\s*via\s+Yahoo\s*(News)?\s*/i, "")
+    .replace(/\s+via\s+Yahoo\s*(News)?\s*/i, "")
+    .trim();
+  return { name, viaYahoo };
+}
+
+function extractSource(html, position) {
+  const start = Math.max(0, position - 400);
+  const end = Math.min(html.length, position + 600);
+  const context = html.substring(start, end);
+
+  const sourceSpan = context.match(/<span[^>]*class="[^"]*s-source[^"]*"[^>]*>([\s\S]*?)<\/span>/i);
+  if (sourceSpan) {
+    return parseSourceString(sourceSpan[1].replace(/<[^>]*>/g, "").trim());
+  }
+
+  const viaPattern = context.match(/>([A-Z][\w\s.'']+?)\s*(?:[·•\u00B7]|&middot;)\s*via Yahoo/i);
+  if (viaPattern) {
+    return { name: decodeHtmlEntities(viaPattern[1].trim()), viaYahoo: true };
+  }
+
+  const plainSource = context.match(/>([A-Z][\w\s.'']{2,25}?)<\/span>\s*(?:<\/div>|<\/p>)/i);
+  if (plainSource) {
+    return { name: decodeHtmlEntities(plainSource[1].trim()), viaYahoo: false };
+  }
+
+  return { name: "", viaYahoo: false };
+}
+
+// --- Relevance scoring ---
+
+function scoreRelevance(title, url, originalWords) {
+  let text = title;
+  if (!text && url) {
+    try {
+      const slug = new URL(url).pathname.split("/").pop() || "";
+      text = slug.replace(/-/g, " ").replace(/\d+\.html$/, "");
+    } catch { return "none"; }
+  }
+  if (!text) return "none";
+
+  const words = extractKeywords(text);
+  if (words.length === 0) return "none";
+
+  const matches = words.filter((w) => originalWords.has(w)).length;
+  const ratio = matches / words.length;
+
+  // High: same article from different source
+  // Requires >50% keyword overlap to avoid celebrity/entity name inflation
+  // (e.g., "Jimmy" + "Trump" + "Melania" matching across unrelated stories)
+  if (matches >= 3 && ratio >= 0.5) return "high";
+  if (matches >= 2 && ratio >= 0.6) return "high";
+  // Coverage check: if the result covers ≥40% of the ORIGINAL keywords,
+  // it's likely the same story even if the result has extra context words
+  // (city names, descriptions) that dilute the per-result ratio.
+  // This helps when the original title is concise (e.g., Reddit posts).
+  if (matches >= 3) {
+    const uniqueMatched = new Set(words.filter((w) => originalWords.has(w)));
+    if (uniqueMatched.size >= 3 && uniqueMatched.size / originalWords.size >= 0.4) return "high";
+  }
+
+  // Related: shares at least 1 distinctive word (>4 chars)
+  if (matches >= 1) {
+    const sharedLongWords = words.filter(
+      (w) => w.length > 4 && originalWords.has(w)
+    ).length;
+    if (sharedLongWords >= 1) return "related";
+  }
+
+  return "none";
+}
+
+// --- Parser: news.search.yahoo.com ---
+
+function parseNewsResults(html, originalTitle) {
+  const results = [];
+  const seen = new Set();
+  const originalWords = new Set(extractKeywords(originalTitle));
+
+  function addResult(url, title, matchPos, fromHeading) {
+    const decoded = decodeYahooRedirectUrl(url);
+    const clean = decoded.split(";")[0].split("?")[0];
+    if (seen.has(clean) || !isArticleUrl(decoded)) return;
+    seen.add(clean);
+
+    const cleanTitle = title ? fixMojibake(decodeHtmlEntities(title.replace(/<[^>]*>/g, "").trim())) : "";
+    const relevance = scoreRelevance(cleanTitle, decoded, originalWords);
+
+    if (fromHeading) {
+      if (relevance === "none") return;
+    } else {
+      if (relevance !== "high") return;
+    }
+
+    const sourceInfo = extractSource(html, matchPos || 0);
+    results.push({
+      url: decoded,
+      title: cleanTitle,
+      source: sourceInfo.name,
+      viaYahoo: sourceInfo.viaYahoo,
+      relevance,
+    });
+  }
+
+  // Strategy 1: Heading links (actual search results)
+  const headingPattern = /<h[34][^>]*>[\s\S]*?<a[^>]*href="([^"]*?)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<\/h[34]>/gi;
+  let match;
+  while ((match = headingPattern.exec(html)) !== null) {
+    if (isArticleUrl(match[1]) && match[2]) {
+      addResult(match[1], match[2], match.index, true);
+    }
+  }
+
+  // Strategy 2: Yahoo content path URLs
+  const yahooLinkPattern = /href="(https?:\/\/(?:news|finance|www)\.yahoo\.com\/(?:entertainment|news|finance|sports|lifestyle|tech|politics)[^"]*?)"/gi;
+  while ((match = yahooLinkPattern.exec(html)) !== null) {
+    if (isArticleUrl(match[1])) addResult(match[1], "", match.index, false);
+  }
+
+  // Strategy 3: Article slug URLs (-NNNNNN.html)
+  const slugPattern = /href="(https?:\/\/[^"]*?yahoo\.com\/[^"]*?-\d{6,}\.html[^"]*)"/gi;
+  while ((match = slugPattern.exec(html)) !== null) {
+    if (isArticleUrl(match[1])) addResult(match[1], "", match.index, false);
+  }
+
+  return results.slice(0, 15);
+}
+
+// --- Parser: search.yahoo.com (web search algo blocks) ---
+
+function parseWebSearchResults(html, originalTitle) {
+  const results = [];
+  const seen = new Set();
+  const originalWords = new Set(extractKeywords(originalTitle));
+
+  const algoPattern = /class="dd[^"]*\balgo algo-sr\b[^"]*"([\s\S]*?)(?=class="dd |<\/ol>|$)/g;
+  let blockMatch;
+
+  while ((blockMatch = algoPattern.exec(html)) !== null) {
+    const block = blockMatch[1];
+
+    const linkMatch = block.match(/href="(https?:\/\/r\.search\.yahoo\.com\/[^"]*)"/);
+    if (!linkMatch) continue;
+
+    const realUrl = decodeYahooRedirectUrl(linkMatch[1]);
+    const cleanUrl = realUrl.split("?")[0].split(";")[0];
+    if (seen.has(cleanUrl) || !isArticleUrl(realUrl)) continue;
+    seen.add(cleanUrl);
+
+    // Source name from fc-141414 span
+    let source = "";
+    const sourceMatch = block.match(/<span[^>]*class="[^"]*fc-141414[^"]*"[^>]*>([^<]+)<\/span>/);
+    if (sourceMatch) source = decodeHtmlEntities(sourceMatch[1].trim());
+
+    // Title from fz-20 span inside h3
+    let title = "";
+    const titleMatch = block.match(/<span[^>]*class="[^"]*fz-20[^"]*"[^>]*>([\s\S]*?)<\/span>/);
+    if (titleMatch) {
+      title = fixMojibake(decodeHtmlEntities(titleMatch[1].replace(/<[^>]*>/g, "").trim()));
+    } else {
+      const h3Match = block.match(/<h3[^>]*class="[^"]*title[^"]*"[^>]*>([\s\S]*?)<\/h3>/);
+      if (h3Match) title = fixMojibake(decodeHtmlEntities(h3Match[1].replace(/<[^>]*>/g, "").trim()));
+    }
+
+    const viaYahoo = isYahooUrl(realUrl);
+    const relevance = scoreRelevance(title, realUrl, originalWords);
+    if (relevance === "none") continue;
+
+    results.push({ url: realUrl, title, source, viaYahoo, relevance });
+  }
+
+  // Second pass: "Top Stories" and card-style results at the top of search.yahoo.com.
+  // These use a different HTML layout (not algo-sr blocks) but still link through
+  // r.search.yahoo.com redirects. Scan all redirect links not already captured.
+  const cardLinkPattern = /<a[^>]*href="(https?:\/\/r\.search\.yahoo\.com\/[^"]*)"[^>]*>([\s\S]*?)<\/a>/gi;
+  let cardMatch;
+  while ((cardMatch = cardLinkPattern.exec(html)) !== null) {
+    const realUrl = decodeYahooRedirectUrl(cardMatch[1]);
+    const cleanUrl = realUrl.split("?")[0].split(";")[0];
+    if (seen.has(cleanUrl) || !isArticleUrl(realUrl)) continue;
+    seen.add(cleanUrl);
+
+    // Extract title: prefer heading text inside the link over raw link text
+    // (raw text may include description snippets, timestamps, source labels)
+    const innerHeading = cardMatch[2].match(/<h[2-5][^>]*>([\s\S]*?)<\/h[2-5]>/i);
+    let linkText;
+    if (innerHeading) {
+      linkText = innerHeading[1].replace(/<[^>]*>/g, "").trim();
+    } else {
+      // Fallback: strip HTML, then remove trailing metadata like source names,
+      // "via Yahoo", timestamps ("57 mins ago", "3 hours ago", "2 days ago")
+      linkText = cardMatch[2].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+      // Remove trailing timestamps: "57 mins ago", "3 hours ago", "2 days ago", etc.
+      linkText = linkText.replace(/\s+\d+\s+(?:min|mins|minute|minutes|hour|hours|hr|hrs|day|days|week|weeks|month|months)\s+ago\s*$/i, "");
+      // Remove trailing source labels: "Source via Yahoo", "Source Name"
+      linkText = linkText.replace(/\s+(?:via\s+Yahoo(?:\s+News)?)\s*$/i, "");
+      // Remove leading source name if it matches a known pattern (e.g. "TheBlast via Yahoo Title Here")
+      linkText = linkText.replace(/^[A-Z][\w.]+\s+via\s+Yahoo\s+/i, "");
+      if (linkText.length > 120) linkText = linkText.slice(0, 120).replace(/\s\S*$/, "...");
+    }
+    if (!linkText || linkText.length < 10) continue;
+
+    // Extract source from surrounding context (nearby text like "Globe via Yahoo")
+    const contextStart = Math.max(0, cardMatch.index - 400);
+    const contextEnd = Math.min(html.length, cardMatch.index + cardMatch[0].length + 400);
+    const context = html.substring(contextStart, contextEnd);
+    let source = "";
+    // Look for source label patterns: "Source Name" near "via Yahoo", or standalone source spans
+    const srcVia = context.match(/>\s*([A-Z][\w\s.'\u2019]{1,25}?)\s+via\s+Yahoo/i);
+    if (srcVia) {
+      source = decodeHtmlEntities(srcVia[1].trim());
+    } else {
+      const srcSpan = context.match(/<span[^>]*class="[^"]*fc-141414[^"]*"[^>]*>([^<]+)<\/span>/);
+      if (srcSpan) source = decodeHtmlEntities(srcSpan[1].trim());
+    }
+
+    const viaYahoo = isYahooUrl(realUrl);
+    const title = fixMojibake(decodeHtmlEntities(linkText));
+    const relevance = scoreRelevance(title, realUrl, originalWords);
+    if (relevance === "none") continue;
+
+    results.push({ url: realUrl, title, source, viaYahoo, relevance });
+  }
+
+  return results.slice(0, 20);
+}
+
+// --- Parser: video.search.yahoo.com ---
+//
+// Yahoo serves two distinct video SRP layouts depending on query/segment:
+//   1. Legacy: <li class="vr vres"> blocks with data-rurl / <h3> / <span class="v-time"> / <cite class="url">
+//   2. New (Tailwind/UDS): <a class="...video-tile..."> tiles with data-referenceurl / <p class="tile-title"> / <p class="time"> / <p class="tile-domain">
+// Both are tried; results are merged and deduped by URL.
+
+function parseVideoResults(html, originalTitle) {
+  const results = [];
+  const seen = new Set();
+  const originalWords = new Set(extractKeywords(originalTitle));
+
+  function pushIfRelevant(videoUrl, title, source, thumbnail, duration) {
+    if (!videoUrl) return;
+    const cleanUrl = videoUrl.split("?")[0];
+    if (seen.has(cleanUrl)) return;
+    seen.add(cleanUrl);
+    const relevance = scoreRelevance(title, videoUrl, originalWords);
+    if (relevance === "none") return;
+    results.push({
+      url: videoUrl,
+      title,
+      source,
+      thumbnail,
+      duration,
+      relevance,
+      isVideo: true,
+      viaYahoo: isYahooUrl(videoUrl),
+    });
+  }
+
+  // --- Layout 1: legacy <li class="vr vres"> ---
+  const legacyPattern = /<li[^>]*class="[^"]*vr\s+vres[^"]*"[^>]*>([\s\S]*?)<\/li>/gi;
+  let match;
+  while ((match = legacyPattern.exec(html)) !== null) {
+    const block = match[1];
+    const rurlMatch = block.match(/data-rurl="([^"]+)"/);
+    if (!rurlMatch) continue;
+    const videoUrl = decodeHtmlEntities(rurlMatch[1]);
+
+    let title = "";
+    const titleMatch = block.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i);
+    if (titleMatch) {
+      title = fixMojibake(decodeHtmlEntities(titleMatch[1].replace(/<[^>]*>/g, "").trim()));
+    }
+
+    let thumbnail = null;
+    const thumbMatch = block.match(/data-src="(https?:\/\/[^"]+)"/i)
+      || block.match(/<noscript>\s*<img[^>]*src="(https?:\/\/[^"]+)"/i);
+    if (thumbMatch) thumbnail = decodeHtmlEntities(thumbMatch[1]);
+
+    let duration = "";
+    const durMatch = block.match(/<span[^>]*class="[^"]*v-time[^"]*"[^>]*>([^<]+)<\/span>/i);
+    if (durMatch) duration = durMatch[1].trim();
+
+    let source = "";
+    const srcMatch = block.match(/<cite[^>]*class="[^"]*url[^"]*"[^>]*>([^<]+)<\/cite>/i);
+    if (srcMatch) source = decodeHtmlEntities(srcMatch[1].trim());
+
+    pushIfRelevant(videoUrl, title, source, thumbnail, duration);
+  }
+
+  // --- Layout 2: new <a class="...video-tile..."> tiles ---
+  // Each tile is one <a> with data-referenceurl pointing at the destination.
+  // Title lives in <p class="...tile-title...">, source in <p class="...tile-domain...">,
+  // duration in <p class="...time...">, thumbnail in <img class="...tile-image...">.
+  const tilePattern = /<a[^>]*class="[^"]*video-tile[^"]*"[^>]*>([\s\S]*?)<\/a>/gi;
+  while ((match = tilePattern.exec(html)) !== null) {
+    const tileTag = match[0].slice(0, match[0].indexOf(">") + 1);
+    const block = match[1];
+
+    const refMatch = tileTag.match(/data-referenceurl="([^"]+)"/i);
+    if (!refMatch) continue;
+    const videoUrl = decodeHtmlEntities(refMatch[1]);
+
+    let title = "";
+    const titleMatch = block.match(/<p[^>]*class="[^"]*tile-title[^"]*"[^>]*>([\s\S]*?)<\/p>/i);
+    if (titleMatch) {
+      title = fixMojibake(decodeHtmlEntities(titleMatch[1].replace(/<[^>]*>/g, "").trim()));
+    }
+
+    let thumbnail = null;
+    const thumbMatch = block.match(/<img[^>]*class="[^"]*tile-image[^"]*"[^>]*src="(https?:\/\/[^"]+)"/i)
+      || block.match(/<img[^>]*src="(https?:\/\/[^"]+)"[^>]*class="[^"]*tile-image[^"]*"/i);
+    if (thumbMatch) thumbnail = decodeHtmlEntities(thumbMatch[1]);
+
+    let duration = "";
+    const durMatch = block.match(/<p[^>]*class="[^"]*\btime\b[^"]*"[^>]*>([^<]*)<\/p>/i);
+    if (durMatch) duration = durMatch[1].trim();
+
+    let source = "";
+    const srcMatch = block.match(/<p[^>]*class="[^"]*tile-domain[^"]*"[^>]*>([^<]+)<\/p>/i);
+    if (srcMatch) source = decodeHtmlEntities(srcMatch[1].trim());
+
+    pushIfRelevant(videoUrl, title, source, thumbnail, duration);
+  }
+
+  return results.slice(0, 8);
+}
+
+// --- Lightweight og:image fetch for non-Yahoo results ---
+
+async function fetchOgImage(url) {
+  const cacheKey = "og:" + url.split("?")[0];
+  const cached = cacheGet(searchCache, cacheKey);
+  if (cached) return cached.thumbnail;
+
+  return deduplicatedFetch(cacheKey, async () => {
+    // X/Twitter: use syndication API to get tweet media thumbnail
+    try {
+      const hostname = new URL(url).hostname.replace("www.", "");
+      if (hostname === "x.com" || hostname === "twitter.com") {
+        const tweetIdMatch = url.match(/\/status\/(\d+)/);
+        if (tweetIdMatch) {
+          try {
+            const resp = await fetchWithTimeout(`https://cdn.syndication.twimg.com/tweet-result?id=${tweetIdMatch[1]}&token=x`, {}, 5000);
+            if (resp) {
+              const data = await resp.json();
+              const thumbnail = data?.mediaDetails?.[0]?.media_url_https || null;
+              cacheSet(searchCache, cacheKey, { thumbnail });
+              return thumbnail;
+            }
+          } catch {}
+        }
+        cacheSet(searchCache, cacheKey, { thumbnail: null });
+        return null;
+      }
+
+      // YouTube: construct thumbnail URL directly from video ID — zero network cost
+      if (hostname === "youtube.com" || hostname === "m.youtube.com" || hostname === "youtu.be") {
+        let videoId = null;
+        if (hostname === "youtu.be") {
+          videoId = new URL(url).pathname.slice(1).split("/")[0];
+        } else {
+          videoId = new URL(url).searchParams.get("v");
+        }
+        if (videoId) {
+          const thumbnail = `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
+          cacheSet(searchCache, cacheKey, { thumbnail });
+          return thumbnail;
+        }
+        cacheSet(searchCache, cacheKey, { thumbnail: null });
+        return null;
+      }
+    } catch {}
+
+    try {
+      const response = await fetchWithTimeout(url, {
+        headers: { "Accept": "text/html" },
+      }, 8000);
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let html = "";
+      while (html.length < 50000) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        html += decoder.decode(value, { stream: true });
+        if (html.includes("</head>")) break;
+      }
+      reader.cancel();
+
+      const ogMatch = html.match(/<meta[^>]*property="og:image"[^>]*content="([^"]+)"/i)
+        || html.match(/<meta[^>]*content="([^"]+)"[^>]*property="og:image"/i);
+      const thumbnail = ogMatch ? ogMatch[1] : null;
+      cacheSet(searchCache, cacheKey, { thumbnail });
+      return thumbnail;
+    } catch {
+      cacheSet(searchCache, cacheKey, { thumbnail: null });
+      return null;
+    }
+  });
+}
+
+// --- Link preview metadata (og:title + og:description + favicon) for Scout hover cards ---
+
+async function fetchLinkPreviewMeta(url) {
+  const cacheKey = "linkpreview:" + url.split("?")[0];
+  const cached = cacheGet(searchCache, cacheKey);
+  if (cached) return cached.data;
+
+  return deduplicatedFetch(cacheKey, async () => {
+    let parsed;
+    try { parsed = new URL(url); } catch {
+      return null;
+    }
+    const hostname = parsed.hostname.replace(/^www\./, "");
+    const segments = parsed.pathname.split("/").filter(Boolean);
+    const breadcrumb = segments.length
+      ? hostname + " \u203A " + segments.slice(0, 3).join(" \u203A ")
+      : hostname;
+    const favicon = `https://www.google.com/s2/favicons?domain=${hostname}&sz=64`;
+
+    let title = null;
+    let description = null;
+
+    try {
+      const response = await fetchWithTimeout(url, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+          "Accept": "text/html",
+        },
+      }, 6000);
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let html = "";
+      while (html.length < 50000) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        html += decoder.decode(value, { stream: true });
+        if (html.includes("</head>")) break;
+      }
+      reader.cancel();
+
+      const ogTitle = html.match(/<meta[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i)
+        || html.match(/<meta[^>]*content=["']([^"']+)["'][^>]*property=["']og:title["']/i)
+        || html.match(/<meta[^>]*name=["']twitter:title["'][^>]*content=["']([^"']+)["']/i)
+        || html.match(/<title[^>]*>([^<]+)<\/title>/i);
+      if (ogTitle) title = fixMojibake(decodeHtmlEntities(ogTitle[1].trim()));
+
+      const ogDesc = html.match(/<meta[^>]*property=["']og:description["'][^>]*content=["']([^"']+)["']/i)
+        || html.match(/<meta[^>]*content=["']([^"']+)["'][^>]*property=["']og:description["']/i)
+        || html.match(/<meta[^>]*name=["']description["'][^>]*content=["']([^"']+)["']/i)
+        || html.match(/<meta[^>]*content=["']([^"']+)["'][^>]*name=["']description["']/i);
+      if (ogDesc) description = fixMojibake(decodeHtmlEntities(ogDesc[1].trim()));
+    } catch {
+      // Network/parse failure — fall through to hostname-only card
+    }
+
+    const data = { title, description, favicon, hostname, breadcrumb, url };
+    cacheSet(searchCache, cacheKey, { data });
+    return data;
+  });
+}
+
+// --- Yahoo Trending ---
+// Scrapes https://www.yahoo.com/trending/ for the top trending articles to show
+// on start pages / new tab where no article can be analyzed.
+async function fetchYahooTrending() {
+  const cacheKey = "trending:yahoo";
+  const cached = cacheGet(searchCache, cacheKey);
+  if (cached && Date.now() - cached.at < 5 * 60 * 1000) return cached.data; // 5-min TTL
+
+  return deduplicatedFetch(cacheKey, async () => {
+    const response = await fetchWithTimeout("https://www.yahoo.com/trending/", {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+        "Accept": "text/html,application/xhtml+xml",
+        "Accept-Language": "en-US,en;q=0.9",
+      },
+    }, 10000);
+    const html = await response.text();
+    const items = parseYahooTrending(html);
+    const data = items.slice(0, 10);
+    cacheSet(searchCache, cacheKey, { data, at: Date.now() });
+    return data;
+  });
+}
+
+function parseYahooTrending(html) {
+  // Yahoo's trending page is a Next.js app. Each trending item is wrapped in a
+  // <div id="storyline-<uuid>"> container with its ranking in data-ylk "cpos:N".
+  // We split on those boundaries (DOM order matches cpos 1..N), then per chunk
+  // extract the headline anchor (elm:hdln), the first yimg thumbnail, and derive
+  // a "Yahoo {Section}" source label from the URL path. Everything we render
+  // comes from the one trending-page fetch — no per-card enrichment needed.
+  const items = [];
+  const seen = new Set();
+
+  // Segment HTML by storyline container boundaries
+  const boundaryRegex = /id="storyline-[a-f0-9-]+"/gi;
+  const boundaries = [];
+  let bm;
+  while ((bm = boundaryRegex.exec(html)) !== null) {
+    boundaries.push(bm.index);
+    if (boundaries.length >= 25) break; // ample for top 10 even if a couple fail to parse
+  }
+  if (boundaries.length === 0) return items;
+  boundaries.push(html.length);
+
+  for (let i = 0; i < boundaries.length - 1 && items.length < 10; i++) {
+    const chunk = html.slice(boundaries[i], boundaries[i + 1]);
+
+    // Main headline anchor: <a data-ylk="cpos:N;elm:hdln..." ... href="..."> ...<h2>Title</h2>... </a>
+    // Non-greedy match to the first </a> — the hdln anchor itself has no nested anchors.
+    const hdlnMatch = chunk.match(
+      /<a[^>]+data-ylk="cpos:(\d+);elm:hdln[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i
+    );
+    if (!hdlnMatch) continue;
+    const [, , rawHref, innerHtml] = hdlnMatch;
+
+    // Title from <h2> inside the anchor
+    const titleMatch = innerHtml.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i);
+    if (!titleMatch) continue;
+    const title = decodeHtmlEntities(
+      titleMatch[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim()
+    );
+    if (!title || title.length < 10 || title.length > 240) continue;
+
+    // Resolve URL + dedupe
+    let url;
+    try {
+      url = new URL(rawHref, "https://www.yahoo.com").toString();
+    } catch { continue; }
+    let canonical;
+    try {
+      const u = new URL(url);
+      u.hash = "";
+      for (const p of ["ncid","guccounter","guce_referrer","guce_referrer_sig","soc_src","soc_trk","fr","fr2"]) {
+        u.searchParams.delete(p);
+      }
+      canonical = u.toString();
+    } catch { canonical = url; }
+    if (seen.has(canonical)) continue;
+    seen.add(canonical);
+
+    // First Yahoo image-service thumbnail (optional — top-ranked items sometimes lack one)
+    const thumbMatch = chunk.match(/<img[^>]+src="(https:\/\/s\.yimg\.com\/lo\/mysterio\/[^"]+)"/i);
+    const thumbnail = thumbMatch ? thumbMatch[1] : null;
+
+    // Derive source label from URL path: /finance/... → "Yahoo Finance", etc.
+    let source = "Yahoo";
+    const sectionMatch = canonical.match(/yahoo\.com\/(news|finance|sports|entertainment|lifestyle|tech|video)\//i);
+    if (sectionMatch) {
+      const section = sectionMatch[1].toLowerCase();
+      const labelMap = {
+        news: "Yahoo News",
+        finance: "Yahoo Finance",
+        sports: "Yahoo Sports",
+        entertainment: "Yahoo Entertainment",
+        lifestyle: "Yahoo Lifestyle",
+        tech: "Yahoo Tech",
+        video: "Yahoo Video",
+      };
+      source = labelMap[section] || "Yahoo";
+    }
+
+    items.push({ url: canonical, title, thumbnail, source, viaYahoo: true });
+  }
+
+  return items;
+}
+
+// --- Side Panel setup ---
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+
+// Listen for messages from the side panel
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request.action === "getArticleData") {
+    extractArticleInfo(request.url)
+      .then((info) => {
+        if (!info?.uuid) return {
+          count: info?.commentCount || null,
+          thumbnail: info?.thumbnail || null,
+        };
+        // Use || (not ??) so stale 0 from NCP/CaaS falls through to HTML-scraped count
+        return fetchEnrichedArticleData(info.uuid).then((data) => ({
+          count: data.count || info?.commentCount || null,
+          thumbnail: data.thumbnail || info.thumbnail,
+          provider: data.provider,
+          title: data.title,
+          premiumTier: data.premiumTier || null,
+          isHosted: data.isHosted ?? null,
+          commentsAllowed: data.commentsAllowed ?? null,
+          canonicalUrl: data.canonicalUrl || null,
+          providerContentUrl: data.providerContentUrl || null,
+        }));
+      })
+      .then((result) => sendResponse(result))
+      .catch(() => sendResponse({ count: null, thumbnail: null }));
+    return true;
+  }
+
+  // Relay SPA URL changes from content script to side panel
+  if (request.action === "urlChanged" && sender.tab) {
+    // Forward to all extension pages (side panel will pick this up)
+    chrome.runtime.sendMessage({ action: "urlChanged", url: request.url }).catch(() => {});
+    return false;
+  }
+
+  // Relay scroll-triggered paywall detection from injected watcher to side panel
+  if (request.action === "paywallDetected" && sender.tab) {
+    chrome.runtime.sendMessage({ action: "paywallDetected" }).catch(() => {});
+    return false;
+  }
+
+  if (request.action === "getOgImage") {
+    fetchOgImage(request.url)
+      .then((thumbnail) => sendResponse({ thumbnail }))
+      .catch(() => sendResponse({ thumbnail: null }));
+    return true;
+  }
+
+  if (request.action === "fetchLinkPreview") {
+    fetchLinkPreviewMeta(request.url)
+      .then((data) => sendResponse(data))
+      .catch(() => sendResponse(null));
+    return true;
+  }
+
+  if (request.action === "searchYahoo") {
+    const { title, titleCandidates, source } = request;
+    const partnerMatch = isKnownPartner(source);
+
+    // Abort any in-flight search from a previous tab/navigation
+    currentSearchAbort?.abort();
+    currentSearchAbort = new AbortController();
+    const signal = currentSearchAbort.signal;
+
+    searchYahoo(title, titleCandidates, signal)
+      .then((data) => {
+        sendResponse({
+          ...data,
+          isKnownPartner: partnerMatch,
+          source,
+          currentSource: source,
+        });
+      })
+      .catch((err) => {
+        sendResponse({ error: err.message, isKnownPartner: partnerMatch });
+      });
+
+    return true;
+  }
+
+  // Expanded search — second pass using description keywords for broader results.
+  // Score relevance against the expanded query (not the original title), so results
+  // about entities in the description (e.g., "David Shelley", "Hachette") aren't filtered out.
+  if (request.action === "expandedSearch") {
+    const { query } = request;
+
+    fetchWebSearch(query, currentSearchAbort?.signal)
+      .then((html) => {
+        const results = parseWebSearchResults(html, query);
+        sendResponse({ results });
+      })
+      .catch(() => sendResponse({ results: [] }));
+
+    return true;
+  }
+
+  // Yahoo Trending — fetches top trending articles for the start-page fallback.
+  if (request.action === "fetchTrending") {
+    fetchYahooTrending()
+      .then((results) => sendResponse({ results }))
+      .catch(() => sendResponse({ results: [] }));
+    return true;
+  }
+
+  // Yahoo-only search — targeted site:yahoo.com query to find Yahoo-hosted
+  // copies that organic ranking missed.
+  if (request.action === "yahooOnlySearch") {
+    const { query } = request;
+    const siteQuery = `site:yahoo.com ${query}`;
+
+    fetchWebSearch(siteQuery, currentSearchAbort?.signal)
+      .then((html) => {
+        // Score against the original title keywords, not the site: prefix
+        const results = parseWebSearchResults(html, query);
+        // Force viaYahoo — site:yahoo.com guarantees Yahoo-hosted
+        for (const r of results) {
+          r.viaYahoo = true;
+        }
+        sendResponse({ results });
+      })
+      .catch(() => sendResponse({ results: [] }));
+
+    return true;
+  }
+});

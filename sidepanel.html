@@ -1,0 +1,1928 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="theme-boot.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    /* === Theme tokens ===
+       Light defaults live on :root. Dark overrides under [data-theme="dark"]
+       on <html>. JS in sidepanel.js sets/removes the attribute based on the
+       user's choice (light/dark/system). The boot script in <head> applies
+       it before first paint to prevent FOUC. */
+    :root {
+      /* Brand (theme-invariant) */
+      --brand-purple: #7D2EFF;
+      --brand-purple-hover: #6a0dd9;
+
+      /* Surfaces */
+      --color-bg-page: rgb(240, 243, 245);
+      --color-bg-surface: #fff;
+      --color-bg-surface-alt: #f7f7f7;
+      --color-bg-muted: #eef0f3;
+      --color-bg-subtle: #f0edf3;
+      --color-bg-hover: rgb(240, 243, 245);
+      --color-bg-accordion-header: #f5f7f9;
+      --color-bg-accordion-header-hover: #ebeef1;
+      --color-bg-chip: #f8f8f8;
+      --color-bg-chip-hover: #ececec;
+      --color-bg-disabled: #ececec;
+      --color-bg-tooltip: rgba(0, 0, 0, 0.75);
+      --color-bg-overlay: rgba(0, 0, 0, 0.65);
+      --color-bg-overlay-hover: rgba(96, 1, 210, 0.85);
+      --color-bg-video: #1d1d1f;
+      /* Background of the active tile in a segmented control —
+         must be lighter than --color-bg-muted to read as "raised". */
+      --color-segmented-active-bg: var(--color-bg-surface);
+
+      /* Text */
+      --color-text-primary: #1d1d1f;
+      --color-text-secondary: #505055;
+      --color-text-tertiary: #777;
+      --color-text-muted: #8a8a8a;
+      --color-text-disabled: #999;
+      --color-text-faint: #bbb;
+      --color-text-on-accent: #fff;
+      --color-text-scout-close: #7A7A82;
+
+      /* Borders */
+      --color-border: #e0dce4;
+      --color-border-subtle: #ececec;
+      --color-border-input: #e3e3e3;
+      --color-border-on-purple: #dde0e4;
+      --color-border-strong: #1d1d1f;
+
+      /* Accent */
+      --color-accent: var(--brand-purple);
+      --color-accent-hover: var(--brand-purple-hover);
+      --color-accent-text: #3d0a85;
+      --color-accent-bg-soft: #f0ebf8;
+      --color-accent-bg-soft-2: #e8ebef;
+      --color-accent-bg-tint: rgba(125, 46, 255, 0.10);
+      --color-accent-bg-wash: rgba(96, 1, 210, 0.08);
+      --color-accent-border-soft: rgba(96, 1, 210, 0.20);
+      --color-accent-ring-soft: rgba(125, 46, 255, 0.18);
+      --color-accent-focus-ring: rgba(125, 46, 255, 0.12);
+
+      /* Status: paywall */
+      --color-paywall-locked-bg: #fef3e0;
+      --color-paywall-locked-fg: #a35d00;
+      --color-paywall-locked-border: #e8c97a;
+      --color-paywall-free-bg: #e8f5e9;
+      --color-paywall-free-fg: #2e7d32;
+      --color-paywall-free-border: #a5d6a7;
+      --color-paywall-limited-bg: #e3f2fd;
+      --color-paywall-limited-fg: #1565c0;
+      --color-paywall-limited-border: #90caf9;
+
+      /* Status: error / no-results */
+      --color-error-bg: #fff5f5;
+      --color-error-border: #fad1d1;
+      --color-error-accent: #d23030;
+      --color-error-text: #7a1a1a;
+      --color-no-results-bg: #fce4ec;
+      --color-no-results-fg: #c62828;
+      --color-no-results-border: #f8bbd0;
+
+      /* Toggle switch */
+      --color-toggle-off: #cfcfd4;
+      --color-toggle-knob: #fff;
+
+      /* Shadows (alpha-baked) */
+      --shadow-card: 0 6px 20px rgba(0, 0, 0, 0.08);
+      /* UDS elevation-1: cards, list items, secondary surfaces. Resting depth
+         is subtle (~1px offset), hover steps up to ~2px offset with more spread. */
+      --shadow-elevation-1: 0 1px 2px rgba(0, 0, 0, 0.05);
+      --shadow-elevation-1-hover: 0 2px 6px rgba(0, 0, 0, 0.10);
+      --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.12);
+      --shadow-input: 0 2px 6px rgba(0, 0, 0, 0.06);
+      --shadow-toggle-knob: 0 1px 2px rgba(0, 0, 0, 0.20);
+      --shadow-segmented-active: 0 1px 2px rgba(0, 0, 0, 0.06);
+      /* Hard 3px line-shadow under pill controls (e.g. bottom search pill). */
+      --shadow-pill: 0 3px 0 0 #1d1d1f;
+
+      color-scheme: light;
+    }
+
+    /* Dark theme.
+       TODO: Replace placeholder values with Yahoo.com's actual dark-mode
+       palette. To extract: open yahoo.com in Chrome, DevTools > Rendering >
+       Emulate CSS prefers-color-scheme: dark, then inspect computed colors
+       on representative elements. */
+    [data-theme="dark"] {
+      /* Surfaces — Yahoo News design tokens (carbon/gray ramp dark steps).
+         Source: yahoo-news/news-app-design-tokens tokens.json. */
+      --color-bg-page: #100f0f;          /* palette.background.primary  (carbon.0) */
+      --color-bg-surface: #201f1f;       /* palette.background.card     (carbon.2) */
+      --color-bg-surface-alt: #161617;   /* palette.background.elevation (gray.1) */
+      --color-bg-muted: #363535;         /* palette.background.tertiary (carbon.4) */
+      --color-bg-subtle: #292828;        /* carbon.3 — between surface and muted */
+      --color-bg-hover: #292828;         /* carbon.3 */
+      --color-bg-accordion-header: #171616; /* carbon.1 */
+      --color-bg-accordion-header-hover: #201f1f; /* carbon.2 */
+      --color-bg-chip: #201f1f;          /* carbon.2 */
+      --color-bg-chip-hover: #292828;    /* carbon.3 */
+      --color-bg-disabled: #292828;      /* carbon.3 */
+      --color-bg-tooltip: rgba(0, 0, 0, 0.85);
+      --color-bg-overlay: rgba(0, 0, 0, 0.75);
+      /* Theme-invariant: video thumb stays dark in light mode AND dark mode */
+      --color-bg-video: #0a0d12;
+      /* carbon.5 — must read as raised above --color-bg-muted (carbon.4). */
+      --color-segmented-active-bg: #3f3e3e;
+
+      /* Text — Yahoo News palette.foreground.* (carbon ramp dark steps).
+         Each spectrum step itself flips between light and dark, so a single
+         semantic reference auto-flips. */
+      --color-text-primary: #efeeec;     /* carbon.15 dark */
+      --color-text-secondary: #c4c3c0;   /* carbon.13 dark */
+      --color-text-tertiary: #9b9a98;    /* carbon.11 dark */
+      --color-text-muted: #969594;       /* carbon.10 dark */
+      --color-text-disabled: #585756;    /* carbon.7 dark */
+      --color-text-faint: #444342;       /* carbon.6 dark */
+      --color-text-scout-close: #888786; /* carbon.9 dark */
+
+      /* Borders — Yahoo News palette.line.* (carbon.15 with alpha). The alpha
+         approach composites against any surface, unlike fixed-hex borders. */
+      --color-border: rgba(239, 238, 236, 0.10);          /* line.tertiary */
+      --color-border-subtle: rgba(239, 238, 236, 0.05);   /* line.muted */
+      --color-border-input: rgba(239, 238, 236, 0.20);    /* line.accent */
+      --color-border-on-purple: rgba(239, 238, 236, 0.20);
+      --color-border-strong: rgba(239, 238, 236, 0.85);   /* line.primary */
+
+      /* Accent — Yahoo News palette.foreground.brand (purple ramp).
+         Light mode used purple.9 (#7d2eff = brand-purple); dark mode steps up. */
+      --color-accent: #a47eff;           /* purple.10 dark */
+      --color-accent-hover: #a885ff;     /* purple.11 dark */
+      --color-accent-text: #d4b8ff;
+      --color-accent-bg-soft: #2a1f3d;
+      --color-accent-bg-soft-2: #2c3038;
+      --color-accent-bg-tint: rgba(157, 92, 255, 0.18);
+      --color-accent-bg-wash: rgba(157, 92, 255, 0.12);
+      --color-accent-border-soft: rgba(157, 92, 255, 0.30);
+      --color-accent-ring-soft: rgba(157, 92, 255, 0.30);
+      --color-accent-focus-ring: rgba(157, 92, 255, 0.20);
+
+      /* Status: paywall — deep tint bg + light fg. TODO: Yahoo palette. */
+      --color-paywall-locked-bg: #3a2a10;
+      --color-paywall-locked-fg: #f5c87a;
+      --color-paywall-locked-border: #5a4220;
+      --color-paywall-free-bg: #16321a;
+      --color-paywall-free-fg: #8edb95;
+      --color-paywall-free-border: #2a5230;
+      --color-paywall-limited-bg: #102a3d;
+      --color-paywall-limited-fg: #80b8e8;
+      --color-paywall-limited-border: #1e4566;
+
+      /* Status: error / no-results — TODO */
+      --color-error-bg: #2a1414;
+      --color-error-border: #5a2828;
+      --color-error-accent: #f06060;
+      --color-error-text: #f0a8a8;
+      --color-no-results-bg: #2a1420;
+      --color-no-results-fg: #f08fa8;
+      --color-no-results-border: #5a2840;
+
+      /* Toggle switch */
+      --color-toggle-off: #3a3f48;
+
+      /* Shadows — heavier alpha so they read on dark surfaces */
+      --shadow-card: 0 6px 20px rgba(0, 0, 0, 0.40);
+      /* UDS elevation-1 (dark): per UDS guidance, dark theme keeps dark shadow
+         colors but with heavier alpha so depth still reads against carbon surfaces. */
+      --shadow-elevation-1: 0 1px 2px rgba(0, 0, 0, 0.40);
+      --shadow-elevation-1-hover: 0 2px 6px rgba(0, 0, 0, 0.55);
+      --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.50);
+      --shadow-input: 0 2px 6px rgba(0, 0, 0, 0.30);
+      --shadow-toggle-knob: 0 1px 2px rgba(0, 0, 0, 0.40);
+      --shadow-segmented-active: 0 1px 2px rgba(0, 0, 0, 0.30);
+      /* Same hard line-shadow style as light, but stays dark in dark mode
+         (light mode used --color-border-strong which inverts to near-white). */
+      --shadow-pill: 0 3px 0 0 rgba(0, 0, 0, 0.6);
+
+      color-scheme: dark;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Inter Tight", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 14px;
+      color: var(--color-text-primary);
+      background: var(--color-bg-page);
+      min-height: 100vh;
+    }
+
+    .header {
+      background: var(--color-bg-surface);
+      border-bottom: 1px solid var(--color-border);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    .header-logo {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+    }
+
+    .header-logo svg {
+      height: 22px;
+      width: auto;
+      fill: var(--color-accent);
+    }
+
+    .header-text { flex: 1; }
+
+    .header-text p {
+      font-size: 12px;
+      color: var(--color-text-secondary);
+      line-height: 1.3;
+    }
+
+    .header-actions {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .settings-wrap { position: relative; }
+
+    /* UDS IconButton — size="sm", variant="tertiary".
+       Tertiary variant has no rest border and transparent bg; hover applies
+       a soft accent-tinted fill. Default UDS shape is rounded-square, not
+       circle. Focus-visible ring is required for keyboard a11y. */
+    .icon-btn {
+      background: transparent;
+      border: none;
+      color: var(--color-accent);
+      border-radius: 8px;
+      width: 32px;
+      height: 32px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background-color 0.15s, color 0.15s;
+      padding: 0;
+    }
+
+    .icon-btn:hover {
+      background: var(--color-accent-bg-tint);
+      color: var(--color-accent-hover);
+    }
+
+    .icon-btn:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+
+    .icon-btn svg { display: block; }
+
+    .settings-dropdown {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      min-width: 220px;
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      border-radius: 12px;
+      box-shadow: var(--shadow-card);
+      padding: 8px;
+      z-index: 20;
+    }
+
+    .settings-dropdown[hidden] { display: none; }
+
+    .settings-header {
+      padding: 6px 10px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--color-accent);
+      border-bottom: 1px solid var(--color-border-subtle);
+      margin-bottom: 4px;
+    }
+
+    .settings-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 10px;
+      font-size: 13px;
+      color: var(--color-text-primary);
+      cursor: pointer;
+      border-radius: 8px;
+    }
+
+    .settings-row:hover { background: var(--color-bg-page); }
+
+    /* UDS Switch — size="sm". Track 32x18 + 14px knob match UDS sm proportions.
+       a11y: visible focus ring on the (invisible) input projected onto the track;
+       subtle hover state per UDS Switch state guidance. */
+    .toggle-switch {
+      position: relative;
+      display: inline-block;
+      width: 32px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+
+    .toggle-switch input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      margin: 0;
+      cursor: pointer;
+    }
+
+    .toggle-slider {
+      position: absolute;
+      inset: 0;
+      background: var(--color-toggle-off);
+      border-radius: 999px;
+      transition: background 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+                  box-shadow 0.15s;
+    }
+
+    .toggle-slider::before {
+      content: "";
+      position: absolute;
+      left: 2px;
+      top: 2px;
+      width: 14px;
+      height: 14px;
+      background: var(--color-bg-surface);
+      border-radius: 50%;
+      transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+      box-shadow: var(--shadow-toggle-knob);
+    }
+
+    .toggle-switch:hover .toggle-slider {
+      box-shadow: 0 0 0 4px var(--color-accent-bg-tint);
+    }
+
+    .toggle-switch input:focus-visible + .toggle-slider {
+      box-shadow: 0 0 0 3px var(--color-accent-focus-ring);
+    }
+
+    .toggle-switch input:checked + .toggle-slider { background: var(--color-accent); }
+    .toggle-switch input:checked + .toggle-slider::before { transform: translateX(14px); }
+
+    .content {
+      padding: 12px;
+    }
+
+    /* Status badges */
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      margin-bottom: 10px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .status.loading {
+      background: var(--color-bg-surface);
+      color: var(--color-text-secondary);
+      border: 1px solid var(--color-border);
+    }
+
+    .status.partner {
+      background: var(--color-bg-muted);
+      color: var(--color-accent);
+      border: 1px solid var(--color-border-on-purple);
+    }
+
+    .status.no-results {
+      background: var(--color-no-results-bg);
+      color: var(--color-no-results-fg);
+      border: 1px solid var(--color-no-results-border);
+    }
+
+    .expanding-status {
+      font-size: 11px;
+      padding: 6px 10px;
+      margin-top: 4px;
+    }
+
+    .expanding-status .spinner {
+      width: 12px;
+      height: 12px;
+    }
+
+    /* Feed / homepage message card */
+    .feed-message-card {
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      border-radius: 12px;
+      padding: 24px 20px;
+      text-align: center;
+      margin-top: 40px;
+    }
+
+    .feed-message-card.compact {
+      margin-top: 0;
+      margin-bottom: 10px;
+    }
+
+    .feed-message-text {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--color-text-primary);
+      margin: 0 0 6px 0;
+      line-height: 1.4;
+    }
+
+    .feed-message-sub {
+      font-size: 14px;
+      font-weight: 400;
+      color: var(--color-text-secondary);
+      margin: 0;
+    }
+
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid var(--color-border);
+      border-top-color: var(--color-accent);
+      border-radius: 50%;
+      animation: spin 0.6s linear infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Article info card */
+    .article-info {
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 10px;
+    }
+
+    /* Sticky card: rounded top corners, flat bottom (joins scout-embed
+       which has rounded bottom corners). Pins under the sidebar header
+       with a 12px gap. Bottom border removed so there's no seam between
+       the pinned Overview label and the scout answer flowing below. */
+    .article-info.scout-active {
+      position: sticky;
+      top: calc(var(--sidebar-header-height, 47px) + 12px);
+      z-index: 3;
+      margin-bottom: 0;
+      padding-bottom: 0;
+      border-bottom: none;
+      border-radius: 12px 12px 0 0;
+    }
+
+    /* When the card un-sticks at the bottom of the wrap (scout-embed has
+       scrolled entirely behind it and there's nothing below the card to
+       mate with), round all four corners + restore bottom border so the
+       card reads as a complete rounded rectangle on its way out of view.
+       Toggled from JS via IntersectionObserver-style scroll tracking. */
+    .article-info.scout-active.scout-unstuck {
+      border-radius: 12px;
+      border-bottom: 1px solid var(--color-border);
+      padding-bottom: 14px;
+    }
+
+    /* Wrap for sticky card + scout-embed slot. Its bottom edge is where
+       the sticky card un-sticks and scrolls away — so results below
+       (Go Deeper, Related) aren't covered by the pinned card. */
+    .scout-sticky-wrap {
+      position: relative;
+    }
+
+    /* Sticky opaque cap behind the pinned card. Covers exactly two regions:
+       (a) the 12px gap between the sidebar header and the card top, and
+       (b) the 12px of card-top-corner triangles where the card's rounded
+       border-radius leaves its bounding-box corners transparent.
+       Height = header-gap (12) + corner-radius (12) = 24.
+       It must NOT extend below the card — doing so paints panel-grey over
+       the top of scout-embed (that was v0.15.1's bug). Card (z:3) covers
+       shield where they overlap; shield (z:1) covers scout-embed (auto)
+       in the corner-triangle zone only. Negative margin-bottom keeps the
+       shield out of layout flow.
+       Scoped via :has() to only render while the card is scout-active —
+       otherwise after Scout close the shield lingers and clips the top
+       24px of the non-sticky card (v0.15.4 bug). */
+    .scout-sticky-wrap:has(.article-info.scout-active)::before {
+      content: "";
+      display: block;
+      position: sticky;
+      top: var(--sidebar-header-height, 47px);
+      height: 24px;
+      margin-bottom: -24px;
+      background: var(--color-bg-page);
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    .article-info .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+
+    .article-info .label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      font-weight: 700;
+      color: var(--color-accent);
+    }
+
+    .article-info .title {
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.4;
+      color: var(--color-text-primary);
+    }
+
+    .article-info .meta-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--color-text-secondary);
+      margin-top: 6px;
+    }
+
+    /* Partner info inside article card */
+    .partner-line {
+      margin-top: 8px;
+    }
+
+    .partner-separator {
+      border: none;
+      border-top: 1px solid var(--color-border);
+      margin: 0 0 6px 0;
+    }
+
+    .partner-text {
+      font-size: 10px;
+      color: var(--color-accent);
+      font-weight: 500;
+      letter-spacing: 0.2px;
+    }
+
+    .article-info .meta-row .source-favicon {
+      width: 12px;
+      height: 12px;
+      border-radius: 2px;
+    }
+
+    /* Paywall inline labels — hidden; detection code still runs and toggles
+       classes on these elements so downstream querySelector checks cascade. */
+    .paywall-badge {
+      display: none;
+    }
+
+    /* Deferred state — invisible but occupies space, pending recheck */
+    .paywall-badge.checking {
+      opacity: 0;
+    }
+
+    .paywall-badge.locked {
+      background: var(--color-paywall-locked-bg);
+      color: var(--color-paywall-locked-fg);
+      border: 1px solid var(--color-paywall-locked-border);
+    }
+
+    .paywall-badge.free {
+      background: var(--color-paywall-free-bg);
+      color: var(--color-paywall-free-fg);
+      border: 1px solid var(--color-paywall-free-border);
+    }
+
+    .paywall-badge.limited {
+      background: var(--color-paywall-limited-bg);
+      color: var(--color-paywall-limited-fg);
+      border: 1px solid var(--color-paywall-limited-border);
+    }
+
+    /* Results sections */
+    .results { margin-top: 10px; }
+
+    .results h3 {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      font-weight: 700;
+      color: var(--color-accent);
+      margin-bottom: 8px;
+      padding-left: 2px;
+    }
+
+    .trending-link {
+      float: right;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: none;
+      letter-spacing: 0;
+      color: var(--color-accent);
+      text-decoration: none;
+    }
+    .trending-link:hover { text-decoration: underline; }
+
+    /* UDS elevation-1 surface — "Cards, list items, secondary surfaces".
+       Resting depth + thin tertiary border + sm-ish radius; hover steps
+       border to accent and lifts the shadow by one elevation step. */
+    .result-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 8px;
+      text-decoration: none;
+      color: var(--color-text-primary);
+      box-shadow: var(--shadow-elevation-1);
+      transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s, background-color 0.15s;
+      cursor: pointer;
+    }
+
+    .result-body { flex: 1; min-width: 0; }
+
+    .result-item:hover {
+      border-color: var(--color-accent);
+      box-shadow: var(--shadow-elevation-1-hover);
+      transform: translateY(-1px);
+    }
+
+    .result-item:hover .result-title {
+      text-decoration: underline;
+    }
+
+    /* High-relevance match: accent-tinted surface + accent border, still
+       elevation-1 (UDS uses thin borders uniformly — no 2px upgrade). */
+    .result-item.source-match {
+      border-color: var(--color-accent);
+      background: var(--color-accent-bg-soft);
+    }
+
+    .result-item.source-match:hover {
+      box-shadow: var(--shadow-elevation-1-hover);
+    }
+
+    .result-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+
+    .result-source {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--color-text-secondary);
+      background: var(--color-bg-subtle);
+      padding: 3px 8px;
+      border-radius: 4px;
+      letter-spacing: 0.2px;
+    }
+
+    .result-source .source-favicon {
+      width: 12px;
+      height: 12px;
+      border-radius: 2px;
+    }
+
+    .result-source.match {
+      color: var(--color-accent);
+      background: var(--color-accent-bg-soft-2);
+    }
+
+    .result-item.source-match .result-source.match {
+      background: var(--color-bg-surface);
+    }
+
+    .result-source.via-yahoo {
+      color: var(--color-accent);
+      background: var(--color-bg-muted);
+    }
+
+    .result-comments {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--color-text-disabled);
+      margin-top: 5px;
+      white-space: nowrap;
+    }
+
+    .result-comments .comment-icon {
+      flex-shrink: 0;
+    }
+
+    .result-comments.has-comments {
+      color: var(--color-text-primary);
+    }
+
+    .result-comments.not-loaded {
+      color: var(--color-text-faint);
+      font-size: 10px;
+    }
+
+    .more-opinions {
+      font-size: 10px;
+      font-weight: 400;
+      color: var(--color-accent);
+      margin-left: 4px;
+    }
+
+    /* Thumbnail */
+    .result-thumb {
+      flex-shrink: 0;
+      width: 48px;
+      height: 48px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--color-bg-subtle);
+    }
+
+    .result-thumb:not(.has-thumb) {
+      display: none;
+    }
+
+    .result-thumb-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .result-item .result-title {
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.4;
+      color: var(--color-text-primary);
+    }
+
+    .result-item:hover .result-title {
+      text-decoration: underline;
+    }
+
+    /* Scout star — shared spin animation (used by top bar + embed header) */
+    .scout-star {
+      flex-shrink: 0;
+      transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    @keyframes scout-spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    .scout-star.spinning {
+      animation: scout-spin 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    /* Bottom inline Yahoo Search pill (appended after results) */
+    .bottom-search-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      border-radius: 22px;
+      padding: 6px 6px 6px 16px;
+      text-decoration: none;
+      box-shadow: var(--shadow-pill);
+      transition: border-color 0.25s, box-shadow 0.25s;
+      margin-top: 16px;
+    }
+
+    .bottom-search-pill:hover {
+      border-color: var(--color-accent);
+      box-shadow: 0 3px 0 0 var(--color-accent);
+    }
+
+    .bottom-search-pill-text {
+      flex: 1;
+      font-size: 13px;
+      color: var(--color-text-secondary);
+      line-height: 20px;
+      padding: 6px 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .bottom-search-pill-arrow {
+      flex-shrink: 0;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--color-accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .bottom-search-pill-arrow svg {
+      width: 16px;
+      height: 16px;
+      fill: var(--color-text-on-accent);
+    }
+
+    .empty {
+      text-align: center;
+      padding: 20px;
+      color: var(--color-text-secondary);
+    }
+
+    /* Accordion */
+    .accordion {
+      margin-top: 12px;
+      border: 1px solid var(--color-border);
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--color-bg-surface);
+    }
+
+    .accordion-header {
+      padding: 10px 14px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--color-text-secondary);
+      background: var(--color-bg-accordion-header);
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      user-select: none;
+      transition: background 0.15s;
+    }
+
+    .accordion-header:hover { background: var(--color-bg-accordion-header-hover); }
+    .accordion-header::-webkit-details-marker { display: none; }
+
+    .accordion-header .accordion-right {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .accordion-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 20px;
+      height: 20px;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--color-accent);
+      background: var(--color-accent-bg-soft-2);
+      border-radius: 4px;
+      padding: 0 6px;
+    }
+
+    .accordion-chevron {
+      width: 16px;
+      height: 16px;
+      fill: none;
+      stroke: var(--color-text-primary);
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: transform 0.2s;
+    }
+
+    .accordion[open] .accordion-chevron {
+      transform: rotate(90deg);
+    }
+
+    .accordion-body {
+      padding: 8px;
+      border-top: 1px solid var(--color-border);
+    }
+
+    .accordion-body .result-item { margin-bottom: 6px; }
+    .accordion-body .result-item:last-child { margin-bottom: 0; }
+
+    /* Pill tabs for Articles/Videos toggle */
+    .pill-tabs {
+      display: flex;
+      gap: 6px;
+    }
+
+    .pill-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 14px;
+      border-radius: 20px;
+      border: 1px solid var(--color-border);
+      background: var(--color-bg-subtle);
+      color: var(--color-text-secondary);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      cursor: pointer;
+      transition: all 0.15s;
+      text-transform: uppercase;
+    }
+
+    .pill-tab:hover {
+      border-color: var(--color-accent);
+    }
+
+    .pill-tab.active {
+      background: var(--color-accent);
+      color: var(--color-text-on-accent);
+      border-color: var(--color-accent);
+    }
+
+    .pill-sep {
+      opacity: 0.4;
+      font-weight: 400;
+    }
+
+    .pill-tab.active .pill-sep {
+      opacity: 0.6;
+    }
+
+    .pill-count {
+      font-weight: 600;
+    }
+
+    /* Premium tier badges on result cards — UDS Badge (size="xs", variant
+       paired by semantic state). UDS uses sentence case (no all-caps) and
+       a pill shape (borderRadius="full"). The bg/fg/border colors reuse
+       the paywall palette since they already encode the same semantics
+       (warning-secondary for locked content, info-secondary for limited). */
+    .premium-badge {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      margin-left: 6px;
+    }
+
+    /* warning-secondary: locked / Premium */
+    .premium-badge.premium {
+      background: var(--color-paywall-locked-bg);
+      color: var(--color-paywall-locked-fg);
+      border: 1px solid var(--color-paywall-locked-border);
+    }
+
+    /* info-secondary: limited / Free Premium */
+    .premium-badge.free-premium {
+      background: var(--color-paywall-limited-bg);
+      color: var(--color-paywall-limited-fg);
+      border: 1px solid var(--color-paywall-limited-border);
+    }
+
+    /* "Free" section-header badge — hidden; inserted by detection code but
+       not rendered while we dial down the free-on-Yahoo prominence. */
+    .section-free-badge {
+      display: none;
+    }
+
+    /* Video thumbnail with play button */
+    .video-thumb {
+      flex-shrink: 0;
+      width: 96px;
+      height: 54px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--color-bg-video);
+      position: relative;
+    }
+
+    .video-thumb-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .video-play-btn {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 28px;
+      height: 28px;
+      background: var(--color-bg-overlay);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.15s;
+    }
+
+    .video-item:hover .video-play-btn {
+      background: var(--color-bg-overlay-hover);
+    }
+
+    .video-play-btn svg {
+      width: 14px;
+      height: 14px;
+      margin-left: 1px;
+    }
+
+    .video-duration {
+      position: absolute;
+      bottom: 3px;
+      right: 3px;
+      background: var(--color-bg-tooltip);
+      color: var(--color-text-on-accent);
+      font-size: 9px;
+      font-weight: 700;
+      padding: 1px 4px;
+      border-radius: 3px;
+      letter-spacing: 0.3px;
+    }
+
+    /* Scout inline embed */
+    /* Scout embed — rendered INSIDE .article-info, so no own border/bg */
+    .scout-embed {
+      animation: scout-embed-fade-in 0.2s ease-out;
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      border-top: none;
+      border-radius: 0 0 12px 12px;
+      margin-bottom: 10px;
+    }
+
+    /* Hide meta-row and partner-line when scout is active — the pinned card
+       shows only title + label, and scout-embed is flush beneath it. */
+    .article-info.scout-active .meta-row,
+    .article-info.scout-active .partner-line { display: none; }
+
+    @keyframes scout-embed-fade-in {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    /* Overview header lives inside .article-info so the card + Overview
+       pin together as ONE sticky element. No dual-sticky gap, no
+       bleed-through. Separator line on top divides headline from Overview.
+       Padding-bottom gives the pinned Overview label breathing room above
+       the scout answer content scrolling beneath it. */
+    .article-info-overview {
+      border-top: 1px solid var(--color-border);
+      padding-top: 10px;
+      padding-bottom: 8px;
+      margin-top: 10px;
+    }
+
+    .scout-embed-answer {
+      padding: 10px 14px 0;
+    }
+
+    /* Question text shown at top of scrollable output for related/follow-up
+       runs. Scout's response already echoes it — we surface it here so users
+       see what was asked. Hidden on overview runs (would duplicate the card). */
+    .scout-embed-question {
+      padding: 12px 14px 0;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--color-text-primary);
+      line-height: 1.35;
+    }
+
+    .scout-embed-readmore,
+    .scout-embed-related {
+      padding-left: 14px;
+      padding-right: 14px;
+    }
+
+    .scout-embed-actions { padding: 0 14px 14px; }
+
+    .scout-embed-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .scout-embed-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--color-text-primary);
+      letter-spacing: 0.3px;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .scout-embed-title svg {
+      width: 14px;
+      height: 14px;
+      fill: var(--color-accent);
+      flex-shrink: 0;
+    }
+
+    /* Static label used when the bubble is the top-level "Overview" (no
+       back navigation available — the star icon sits to its left). */
+    .scout-nav-label {
+      color: var(--color-text-primary);
+      font-weight: 700;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    /* Back-nav bubble: shown when there's a prior entry in scoutNavStack.
+       The whole zone (arrow + text) is a button. Hovering it swaps the
+       current-question label for a "Back to <previous>" label, without
+       changing the bubble's size. Purple is reserved for hover. */
+    .scout-nav-back-zone {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+      min-width: 0;
+      background: none;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      font: inherit;
+      color: inherit;
+      text-align: left;
+      overflow: hidden;
+    }
+    .scout-nav-arrow {
+      flex-shrink: 0;
+      color: var(--color-text-primary);
+      transition: color 0.15s;
+    }
+    .scout-nav-back-zone:hover .scout-nav-arrow { color: var(--color-accent); }
+
+    /* Positioned container gives the two labels a shared footprint so the
+       swap doesn't jitter the bubble height. */
+    .scout-nav-text {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      height: 1.3em;
+      line-height: 1.3;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+    .scout-nav-current,
+    .scout-nav-back-label {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      transition: opacity 0.18s, transform 0.18s;
+    }
+    .scout-nav-current > *,
+    .scout-nav-back-label > * { min-width: 0; }
+    .scout-nav-current {
+      color: var(--color-text-primary);
+    }
+    .scout-nav-back-label {
+      opacity: 0;
+      transform: translateX(-4px);
+      color: var(--color-accent);
+    }
+    .scout-nav-back-zone:hover .scout-nav-current {
+      opacity: 0;
+      transform: translateX(4px);
+    }
+    .scout-nav-back-zone:hover .scout-nav-back-label {
+      opacity: 1;
+      transform: translateX(0);
+    }
+
+    .scout-embed-spinner {
+      width: 12px;
+      height: 12px;
+      border: 2px solid var(--color-accent-bg-soft);
+      border-top-color: var(--color-accent);
+      border-radius: 50%;
+      animation: scout-spin 0.8s linear infinite;
+      display: inline-block;
+    }
+
+    .scout-embed.done .scout-embed-spinner,
+    .article-info-overview.done .scout-embed-spinner { display: none; }
+
+    .scout-embed-close {
+      background: none;
+      border: none;
+      cursor: pointer;
+      color: var(--color-text-scout-close);
+      font-size: 18px;
+      line-height: 1;
+      padding: 0 4px;
+      border-radius: 50%;
+      transition: background 0.15s;
+    }
+
+    .scout-embed-close:hover {
+      background: var(--color-bg-page);
+      color: var(--color-text-primary);
+    }
+
+    .scout-embed-answer {
+      font-size: 14px;
+      line-height: 22px;
+      color: var(--color-text-primary);
+      font-weight: 400;
+      word-wrap: break-word;
+    }
+
+    .scout-embed-answer strong { font-weight: 700; color: var(--color-text-primary); }
+    .scout-embed-answer em { font-style: italic; }
+    .scout-embed-answer code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      background: var(--color-accent-bg-wash);
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: var(--color-accent-text);
+    }
+
+    .scout-embed-answer p { margin: 0 0 10px; }
+
+    .scout-embed-answer h3 {
+      font-size: 18px;
+      font-weight: 600;
+      line-height: 23px;
+      margin: 16px 0 8px;
+      color: var(--color-text-primary);
+      letter-spacing: -0.01em;
+    }
+    .scout-embed-answer h4 {
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 20px;
+      margin: 14px 0 6px;
+      color: var(--color-text-primary);
+    }
+    .scout-embed-answer h5,
+    .scout-embed-answer h6 {
+      font-size: 13px;
+      font-weight: 600;
+      margin: 12px 0 4px;
+      color: var(--color-text-primary);
+    }
+    .scout-embed-answer h3:first-child,
+    .scout-embed-answer h4:first-child { margin-top: 0; }
+
+    .scout-embed-answer ul,
+    .scout-embed-answer ol {
+      margin: 6px 0 10px;
+      padding-left: 20px;
+    }
+    .scout-embed-answer ul { list-style: disc; }
+    .scout-embed-answer ol { list-style: decimal; }
+
+    .scout-embed-answer li { margin-bottom: 4px; }
+    .scout-embed-answer li > p { margin: 0; }
+
+    .scout-embed-answer hr {
+      border: 0;
+      border-top: 1px solid var(--color-border-subtle);
+      margin: 12px 0;
+    }
+
+    .scout-embed-answer a {
+      color: var(--color-accent);
+      text-decoration: none;
+      border-bottom: 1px solid var(--color-accent-border-soft);
+    }
+
+    .scout-embed-answer a:hover {
+      border-bottom-color: var(--color-accent);
+    }
+
+    .scout-embed-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      margin: 12px 0 16px;
+      font-size: 13px;
+      border: 1px solid var(--color-border-input);
+      border-radius: 10px;
+      overflow: hidden;
+      table-layout: fixed;
+    }
+    .scout-embed-table thead tr {
+      background: var(--color-bg-surface-alt);
+    }
+    .scout-embed-table th {
+      background: var(--color-bg-surface-alt);
+      text-align: left;
+      font-weight: 600;
+      color: var(--color-text-primary);
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--color-border-input);
+      font-size: 12.5px;
+      line-height: 17px;
+    }
+    .scout-embed-table td {
+      padding: 12px;
+      vertical-align: top;
+      border-bottom: 1px solid var(--color-border-subtle);
+      color: var(--color-text-primary);
+      font-size: 13px;
+      line-height: 18px;
+      word-wrap: break-word;
+      overflow-wrap: anywhere;
+      background: var(--color-bg-surface);
+    }
+    .scout-embed-table tbody tr:last-child td {
+      border-bottom: 0;
+    }
+    .scout-embed-table td:first-child {
+      font-weight: 600;
+      color: var(--color-text-primary);
+      width: 38%;
+    }
+    .scout-embed-table a {
+      color: var(--color-accent);
+      text-decoration: none;
+      border-bottom: 1px solid var(--color-accent-border-soft);
+    }
+
+    .scout-embed-citation {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 4px;
+      margin: 0 2px;
+      background: var(--color-accent-bg-soft);
+      color: var(--color-accent);
+      border-radius: 8px;
+      font-size: 10px;
+      font-weight: 700;
+      text-decoration: none;
+      vertical-align: super;
+      line-height: 1;
+      transition: all 0.15s;
+      border: none;
+    }
+
+    .scout-embed-citation:hover {
+      background: var(--color-accent);
+      color: var(--color-text-on-accent);
+    }
+
+    .scout-embed-readmore {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--color-accent-bg-soft);
+      font-size: 11px;
+      color: var(--color-text-scout-close);
+    }
+
+    .scout-embed-readmore a {
+      color: var(--color-accent);
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    .scout-embed-related {
+      margin-top: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .scout-embed-related-chip {
+      background: var(--color-bg-chip);
+      border: 0;
+      color: var(--color-text-primary);
+      font-size: 13px;
+      line-height: 18px;
+      padding: 8px 14px;
+      border-radius: 9999px;
+      cursor: pointer;
+      transition: background-color 0.15s, color 0.15s;
+      font-family: inherit;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: fit-content;
+      max-width: 100%;
+      line-height: 1.3;
+    }
+
+    .scout-embed-related-chip:hover {
+      background: var(--color-bg-chip-hover);
+      color: var(--color-text-primary);
+    }
+
+    .scout-embed-related-chip::before {
+      content: "";
+      flex-shrink: 0;
+      width: 14px;
+      height: 14px;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236001d2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M4 4v7a4 4 0 0 0 4 4h12'/><polyline points='15 10 20 15 15 20'/></svg>");
+      background-repeat: no-repeat;
+      background-position: center;
+    }
+
+    .scout-embed-actions {
+      margin-top: 12px;
+      display: flex;
+      gap: 8px;
+    }
+
+    /* Scout link hover preview (Phase B of iter 3) */
+    .scout-embed-main { position: relative; }
+    .scout-link-preview {
+      position: absolute;
+      z-index: 20;
+      max-width: 340px;
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-accent-ring-soft);
+      border-radius: 12px;
+      box-shadow: var(--shadow-popover);
+      padding: 12px 14px;
+      font-size: 13px;
+      line-height: 1.4;
+      pointer-events: auto;
+      animation: scout-preview-fade 0.12s ease-out;
+    }
+    .scout-link-preview[hidden] { display: none; }
+    @keyframes scout-preview-fade {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    .scout-link-preview-source {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--color-accent);
+      margin-bottom: 6px;
+    }
+    .scout-link-preview-source img { width: 16px; height: 16px; border-radius: 3px; }
+    .scout-link-preview-title {
+      font-weight: 600;
+      color: var(--color-text-primary);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      margin-bottom: 4px;
+    }
+    .scout-link-preview-desc {
+      color: var(--color-text-tertiary);
+      font-size: 12px;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      margin-bottom: 6px;
+    }
+    .scout-link-preview-breadcrumb {
+      font-size: 11px;
+      color: var(--color-text-tertiary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Scout CTA / search bar (rendered inside .article-info card) */
+    .scout-top-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      border-radius: 9999px;
+      padding: 6px 6px 6px 6px;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      cursor: pointer;
+      margin-top: 10px;
+    }
+    .scout-top-bar:not(.editing) {
+      justify-content: center;
+    }
+    .scout-top-bar:hover,
+    .scout-top-bar.editing {
+      border-color: var(--color-accent);
+      box-shadow: 0 0 0 3px var(--color-accent-focus-ring);
+    }
+
+    .scout-top-bar-star {
+      flex-shrink: 0;
+      width: 24px;
+      height: 24px;
+      background: transparent;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      transition: background 0.15s;
+    }
+    .scout-top-bar-star:hover { background: var(--color-accent-bg-tint); }
+    .scout-top-bar-star svg { width: 20px; height: 20px; }
+
+    .scout-top-bar-cta {
+      font-size: 14px;
+      color: var(--color-text-primary);
+      font-weight: 500;
+      padding: 6px 4px;
+      pointer-events: none;
+    }
+    .scout-top-bar.editing .scout-top-bar-cta {
+      display: none;
+    }
+
+    .scout-top-bar-input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      font-family: inherit;
+      font-size: 14px;
+      color: var(--color-text-primary);
+      padding: 6px 0;
+      display: none;
+    }
+    .scout-top-bar.editing .scout-top-bar-input {
+      display: block;
+    }
+    .scout-top-bar-input::placeholder { color: var(--color-text-muted); }
+
+    .scout-top-bar-clear {
+      flex-shrink: 0;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--color-text-secondary);
+      border: 0;
+      color: var(--color-text-on-accent);
+      font-size: 12px;
+      line-height: 1;
+      cursor: pointer;
+      padding: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.15s;
+    }
+    .scout-top-bar-clear:hover { background: var(--color-text-primary); }
+    .scout-top-bar.editing .scout-top-bar-clear { display: flex; }
+
+    .scout-top-bar-submit {
+      flex-shrink: 0;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 0;
+      background: var(--color-bg-disabled);
+      color: var(--color-text-muted);
+      cursor: pointer;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.2s, color 0.2s;
+      padding: 0;
+    }
+    .scout-top-bar-submit svg {
+      width: 12px;
+      height: 12px;
+      fill: currentColor;
+    }
+    .scout-top-bar.editing .scout-top-bar-submit {
+      display: flex;
+      background: var(--color-accent);
+      color: var(--color-text-on-accent);
+    }
+    .scout-top-bar.editing .scout-top-bar-submit:hover { background: var(--color-accent-hover); }
+
+    #bottom-search-pill-slot:empty { display: none; }
+
+    /* Follow-up bar (bottom of scout-embed) */
+    .scout-followup-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 18px;
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border-input);
+      border-radius: 9999px;
+      padding: 10px 14px;
+      box-shadow: var(--shadow-input);
+      cursor: pointer;
+      color: var(--color-text-muted);
+      font-size: 14px;
+      text-decoration: none;
+      transition: border-color 0.2s;
+      font-family: inherit;
+      width: 100%;
+      text-align: left;
+      border-color: var(--color-border-input);
+    }
+    .scout-followup-bar:hover { border-color: var(--color-accent); color: var(--color-text-primary); }
+
+    .scout-followup-form {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 18px;
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border-input);
+      border-radius: 9999px;
+      padding: 6px 6px 6px 14px;
+      box-shadow: var(--shadow-input);
+      transition: border-color 0.2s;
+      width: 100%;
+    }
+
+    .scout-followup-form:focus-within { border-color: var(--color-accent); }
+
+    .scout-followup-form input {
+      flex: 1;
+      border: none;
+      outline: none;
+      background: transparent;
+      font-family: inherit;
+      font-size: 14px;
+      color: var(--color-text-primary);
+      padding: 6px 0;
+    }
+
+    .scout-followup-form input::placeholder { color: var(--color-text-muted); }
+
+    .scout-followup-form button {
+      flex-shrink: 0;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--color-bg-disabled);
+      color: var(--color-text-muted);
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .scout-followup-form button:hover { background: var(--color-accent); color: var(--color-text-on-accent); }
+    .scout-followup-form button svg { width: 10px; height: 10px; fill: currentColor; }
+
+    .scout-followup-bar-arrow {
+      flex-shrink: 0;
+      width: 12px;
+      height: 12px;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a8a8a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M4 4v7a4 4 0 0 0 4 4h12'/><polyline points='15 10 20 15 15 20'/></svg>");
+      background-repeat: no-repeat;
+      background-position: center;
+    }
+
+    .scout-followup-bar-submit {
+      flex-shrink: 0;
+      margin-left: auto;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--color-bg-disabled);
+      color: var(--color-text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .scout-followup-bar-submit svg {
+      width: 10px;
+      height: 10px;
+      fill: currentColor;
+    }
+
+    .scout-embed-open-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--color-accent);
+      color: var(--color-text-on-accent);
+      border: none;
+      border-radius: 14px;
+      padding: 7px 14px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: opacity 0.15s, transform 0.15s;
+      font-family: inherit;
+    }
+
+    .scout-embed-open-btn:hover {
+      opacity: 0.92;
+      transform: translateY(-1px);
+    }
+
+    .scout-embed-open-btn svg {
+      width: 11px;
+      height: 11px;
+      fill: currentColor;
+    }
+
+    .scout-embed-error {
+      background: var(--color-error-bg);
+      border: 1px solid var(--color-error-border);
+      border-left: 3px solid var(--color-error-accent);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12px;
+      color: var(--color-error-text);
+      line-height: 1.4;
+    }
+
+    .scout-embed-error strong { color: var(--color-error-accent); }
+
+    .scout-embed-error button {
+      margin-top: 6px;
+      background: var(--color-error-accent);
+      color: var(--color-text-on-accent);
+      border: none;
+      border-radius: 12px;
+      padding: 5px 12px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    /* Scout star icon (used by SCOUT_STAR_SVG and as a header glyph).
+       Class-based fills so the white "cutouts" track the surface color
+       in dark mode instead of being baked-in white. */
+    .scout-star-outer { fill: var(--color-accent); }
+    .scout-star-cutout { fill: var(--color-bg-surface); }
+
+    /* Settings dropdown: divider between sections */
+    .settings-divider {
+      height: 1px;
+      background: var(--color-border-subtle);
+      margin: 6px -8px 6px;
+    }
+
+    .settings-row-segmented {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      cursor: default;
+    }
+    .settings-row-segmented:hover { background: transparent; }
+    .settings-row-segmented > span {
+      font-size: 13px;
+      color: var(--color-text-primary);
+    }
+
+    .segmented {
+      display: flex;
+      background: var(--color-bg-muted);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+      position: relative;
+    }
+    /* UDS Tabs (variant="secondary") sliding indicator — translateX driven by
+       data-active="0|1|2" on .segmented (set in applyScoutSettingsToUi).
+       Motion: 240ms cubic-bezier(0.2, 0, 0, 1) per UDS Tabs spec. */
+    .segmented::before {
+      content: "";
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      left: 2px;
+      width: calc((100% - 8px) / 3);
+      background: var(--color-segmented-active-bg);
+      border-radius: 6px;
+      box-shadow: var(--shadow-segmented-active);
+      transition: transform 0.24s cubic-bezier(0.2, 0, 0, 1);
+      pointer-events: none;
+      z-index: 0;
+    }
+    .segmented[data-active="1"]::before { transform: translateX(calc(100% + 2px)); }
+    .segmented[data-active="2"]::before { transform: translateX(calc(200% + 4px)); }
+    .segmented-btn {
+      flex: 1;
+      position: relative;
+      z-index: 1;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 0;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--color-text-secondary);
+      cursor: pointer;
+      transition: color 0.24s cubic-bezier(0.2, 0, 0, 1);
+    }
+    .segmented-btn:hover { color: var(--color-text-primary); }
+    .segmented-btn[aria-checked="true"] {
+      /* bg + box-shadow live on .segmented::before so they slide between tiles */
+      color: var(--color-accent);
+    }
+    .segmented-btn:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-logo">
+      <svg aria-label="Yahoo" preserveAspectRatio="xMinYMin meet" viewBox="0 0 86 24" role="img" xmlns="http://www.w3.org/2000/svg"><path d="M24.778 5.86703V7.1099C24.07 6.18452 22.7591 5.55223 21.241 5.55223C17.6528 5.55223 14.9798 8.74625 14.9798 12.4966C14.9798 16.3501 17.6259 19.441 21.241 19.441C22.7591 19.441 24.07 18.8331 24.778 17.8562V19.0963H29.2544V5.86703H24.778ZM30.7995 0.00539959V19.0963H35.4375V12.0407C35.4375 10.6676 36.0916 9.85073 37.1387 9.85073C38.1858 9.85073 38.7376 10.5617 38.7376 11.8833V19.0909H43.3729V10.7734C43.3729 7.55223 41.6448 5.5468 38.8668 5.5468C38.2059 5.52267 37.5486 5.65577 36.9481 5.93534C36.3476 6.21491 35.8209 6.63311 35.4106 7.15604V0L30.7995 0.00539959ZM73.2061 12.4884C73.2061 16.4477 70.194 19.4328 66.1859 19.4328C62.1778 19.4328 59.1657 16.4477 59.1657 12.4884C59.1657 8.52915 62.1778 5.54408 66.1859 5.54408C70.194 5.54408 73.2061 8.52915 73.2061 12.4884ZM58.3797 12.4884C58.3797 16.4477 55.3676 19.4328 51.3622 19.4328C47.3568 19.4328 44.342 16.4477 44.342 12.4884C44.342 8.52915 47.3541 5.54408 51.3622 5.54408C55.3702 5.54408 58.3797 8.52915 58.3797 12.4884ZM0 5.85888L5.60432 19.194L3.58816 24H8.51146L15.9758 5.85888H11.0794L8.04039 13.6201L5.02827 5.85617L0 5.85888ZM22.1831 15.2076C21.826 15.2152 21.471 15.1505 21.1392 15.0172C20.8074 14.884 20.5055 14.6849 20.2515 14.4318C19.9974 14.1787 19.7964 13.8768 19.6602 13.5439C19.5241 13.211 19.4557 12.8539 19.459 12.4939C19.4553 12.1337 19.5235 11.7765 19.6595 11.4434C19.7955 11.1103 19.9965 10.8083 20.2506 10.5551C20.5048 10.3019 20.8068 10.1029 21.1388 9.96976C21.4708 9.83663 21.8259 9.77215 22.1831 9.78017C22.5378 9.7758 22.8898 9.84301 23.2183 9.97784C23.5468 10.1127 23.8453 10.3124 24.0961 10.5653C24.347 10.8181 24.5451 11.119 24.6788 11.4502C24.8126 11.7815 24.8792 12.1363 24.8749 12.4939C24.8792 12.8515 24.8126 13.2063 24.6788 13.5375C24.5451 13.8687 24.347 14.1696 24.0961 14.4225C23.8453 14.6754 23.5468 14.8751 23.2183 15.0099C22.8898 15.1447 22.5378 15.212 22.1831 15.2076ZM53.9813 12.4939C53.9896 12.1436 53.9278 11.7951 53.7995 11.4695C53.6712 11.1438 53.479 10.8476 53.2345 10.5985C52.9899 10.3495 52.6981 10.1527 52.3764 10.02C52.0547 9.88735 51.7097 9.82147 51.3622 9.82632C51.0146 9.82147 50.6697 9.88735 50.3479 10.02C50.0262 10.1527 49.7344 10.3495 49.4898 10.5985C49.2453 10.8476 49.0532 11.1438 48.9248 11.4695C48.7965 11.7951 48.7347 12.1436 48.743 12.4939C48.7347 12.8441 48.7965 13.1924 48.9249 13.5179C49.0532 13.8434 49.2454 14.1395 49.49 14.3883C49.7346 14.6371 50.0264 14.8336 50.3481 14.966C50.6698 15.0984 51.0147 15.164 51.3622 15.1588C51.7096 15.164 52.0545 15.0984 52.3762 14.966C52.6979 14.8336 52.9898 14.6371 53.2343 14.3883C53.4789 14.1395 53.6711 13.8434 53.7995 13.5179C53.9278 13.1924 53.9897 12.8441 53.9813 12.4939ZM68.805 12.4939C68.8134 12.1436 68.7515 11.7951 68.6232 11.4695C68.4949 11.1438 68.3027 10.8476 68.0582 10.5985C67.8137 10.3495 67.5218 10.1527 67.2001 10.02C66.8784 9.88735 66.5334 9.82147 66.1859 9.82632C65.8383 9.82147 65.4934 9.88735 65.1717 10.02C64.8499 10.1527 64.5581 10.3495 64.3136 10.5985C64.069 10.8476 63.8769 11.1438 63.7486 11.4695C63.6202 11.7951 63.5584 12.1436 63.5668 12.4939C63.5584 12.8441 63.6202 13.1924 63.7486 13.5179C63.8769 13.8434 64.0692 14.1395 64.3137 14.3883C64.5583 14.6371 64.8502 14.8336 65.1719 14.966C65.4936 15.0984 65.8384 15.164 66.1859 15.1588C66.5333 15.164 66.8782 15.0984 67.1999 14.966C67.5216 14.8336 67.8135 14.6371 68.058 14.3883C68.3026 14.1395 68.4948 13.8434 68.6232 13.5179C68.7515 13.1924 68.8134 12.8441 68.805 12.4939ZM73.7821 16.2931C73.7767 16.6934 73.8508 17.0908 74 17.4618C74.1493 17.8328 74.3706 18.1699 74.651 18.4534C74.9314 18.7369 75.2653 18.9609 75.6329 19.1123C76.0005 19.2638 76.3945 19.3395 76.7916 19.3352C77.2018 19.3384 77.6086 19.2593 77.9882 19.1025C78.3679 18.9458 78.7128 18.7145 79.0029 18.422C79.293 18.1295 79.5225 17.7818 79.678 17.3991C79.8335 17.0164 79.9119 16.6062 79.9087 16.1927C79.9156 15.792 79.8424 15.394 79.6935 15.0224C79.5446 14.6508 79.323 14.3133 79.0419 14.0299C78.7608 13.7465 78.426 13.5231 78.0574 13.373C77.6888 13.2228 77.294 13.1491 76.8965 13.156C76.4868 13.1546 76.0808 13.2349 75.702 13.3923C75.3232 13.5497 74.979 13.7811 74.6893 14.0732C74.3995 14.3653 74.17 14.7123 74.0138 15.0942C73.8577 15.4761 73.778 15.8854 73.7794 16.2985L73.7821 16.2931ZM80.3824 0.0108323L75.4457 11.9919H80.9477L85.871 0.00268323L80.3824 0.0108323Z"></path></svg>
+    </div>
+    <div class="header-text">
+      <p>Unlock more of the story with additional sources and insights on Yahoo</p>
+    </div>
+    <div class="header-actions">
+      <div class="settings-wrap">
+        <button class="icon-btn" id="settings-btn" title="Settings" aria-label="Settings" aria-haspopup="true" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><path d="M16.7864 5.39539V3.81812H14.4864V9.27266H16.7864V7.69539H22V5.39539H16.7864ZM2 5.39539H12.8182V7.69539H2V5.39539ZM10.2727 13.1499H22V10.8499H10.2727V13.1499ZM6.30455 10.8499H2V13.1499H6.30455V14.7272H8.60455V9.27266H6.30455V10.8499ZM22 18.6045H13.15V20.1818H10.85V14.7272H13.15V16.3045H22V18.6045ZM2 16.3045H9.18182V18.6045H2V16.3045Z" fill="currentColor"/></svg>
+        </button>
+        <div class="settings-dropdown" id="settings-dropdown" role="menu" hidden>
+          <div class="settings-header">Appearance</div>
+          <div class="settings-row settings-row-segmented" role="radiogroup" aria-label="Theme">
+            <span>Theme</span>
+            <div class="segmented" id="theme-segmented" data-active="2">
+              <button type="button" role="radio" data-theme-value="light" class="segmented-btn" aria-checked="false">Light</button>
+              <button type="button" role="radio" data-theme-value="dark" class="segmented-btn" aria-checked="false">Dark</button>
+              <button type="button" role="radio" data-theme-value="system" class="segmented-btn" aria-checked="true">System</button>
+            </div>
+          </div>
+          <div class="settings-divider" aria-hidden="true"></div>
+          <div class="settings-header">Scout</div>
+          <label class="settings-row">
+            <span>Show search button</span>
+            <span class="toggle-switch">
+              <input type="checkbox" id="toggle-show-scout-button">
+              <span class="toggle-slider"></span>
+            </span>
+          </label>
+          <label class="settings-row">
+            <span>Answer related inline</span>
+            <span class="toggle-switch">
+              <input type="checkbox" id="toggle-related-inline">
+              <span class="toggle-slider"></span>
+            </span>
+          </label>
+          <label class="settings-row">
+            <span>Answer follow up inline</span>
+            <span class="toggle-switch">
+              <input type="checkbox" id="toggle-followup-inline">
+              <span class="toggle-slider"></span>
+            </span>
+          </label>
+        </div>
+      </div>
+      <button class="icon-btn" id="refresh" title="Re-scan current page" aria-label="Refresh">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><path d="M17.6568 17.676C19.237 16.0958 20.0179 14.0191 19.9997 11.9482L21.9997 11.9482C22.018 14.531 21.0417 17.1195 19.0711 19.0902C15.1658 22.9955 8.83416 22.9955 4.92892 19.0902C1.02368 15.185 1.02369 8.85335 4.92894 4.9481C8.54443 1.33261 14.2396 1.06434 18.1637 4.1433V1.98047H20.1637V7.53999H14.6042L14.6042 5.53999H16.6946C13.5665 3.26761 9.16375 3.54172 6.34316 6.36232C3.21895 9.48652 3.21895 14.5518 6.34314 17.676C9.46732 20.8002 14.5326 20.8002 17.6568 17.676Z" fill="currentColor"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="content" id="content">
+    <div id="scout-embed-slot"></div>
+    <div class="status loading" id="status">
+      <div class="spinner"></div>
+      <span>Analyzing page...</span>
+    </div>
+  </div>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>
