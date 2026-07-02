@@ -26,13 +26,20 @@
 
   const send = (msg) => { try { chrome.runtime.sendMessage(msg); } catch (_) {} };
 
-  const looksLoggedOut = () => {
-    // Heuristics: sign-in affordances or a redirect to the login host.
-    if (/login\.yahoo\.com|\/(login|signin)\b/i.test(location.href)) return true;
-    const t = document.body ? document.body.innerText.slice(0, 4000) : "";
-    if (/\bsign in\b/i.test(t) && /\byahoo\b/i.test(t) && t.length < 1500) return true;
-    const signInLink = document.querySelector('a[href*="login.yahoo.com"], a[href*="/signin"], [data-ylk*="sign-in"]');
-    return !!signInLink;
+  // Conservative: the only reliable "logged out / broken" signal is being
+  // redirected to the login host, or a login wall with no answer content.
+  // A generic profile/sign-in icon is NOT enough — Scout serves answers to
+  // anonymous users too, so "answer content present" is the real proof it
+  // works. findAnswerNode() is defined below; this runs after.
+  const looksBroken = () => {
+    if (/login\.yahoo\.com/i.test(location.href)) return true;
+    // Only if there's genuinely no answer AND the page is a short shell
+    // with a sign-in CTA do we call it broken.
+    const found = findAnswerNode();
+    if (found) return false;
+    const body = document.body ? document.body.innerText : "";
+    const signIn = document.querySelector('a[href*="login.yahoo.com"]');
+    return !!signIn && body.length < 800;
   };
 
   // Best-effort: find the element that holds the streamed answer. We look
@@ -67,24 +74,43 @@
   let lastText = "";
   let lastAnswerSelector = null;
 
+  // Build a stable-ish CSS path for a node (tag + first class + testid),
+  // walking up to <body>. Used so we can target the answer container from
+  // our own code later without guessing.
+  const describeChain = (node) => {
+    const chain = [];
+    let el = node;
+    while (el && el !== document.body && chain.length < 12) {
+      chain.push({
+        tag: el.tagName ? el.tagName.toLowerCase() : "?",
+        cls: (el.className && typeof el.className === "string") ? el.className.slice(0, 80) : "",
+        testid: el.getAttribute ? el.getAttribute("data-testid") : null,
+        role: el.getAttribute ? el.getAttribute("role") : null,
+      });
+      el = el.parentElement;
+    }
+    return chain;
+  };
+
   const dumpRecon = () => {
     if (reconSent) return;
     reconSent = true;
-    // Compact structural snapshot: candidate selectors + their text length.
     const candidates = ANSWER_HINTS.map((sel) => {
       const nodes = document.querySelectorAll(sel);
       let maxLen = 0;
       nodes.forEach((n) => { maxLen = Math.max(maxLen, (n.innerText || "").length); });
       return { sel, count: nodes.length, maxTextLen: maxLen };
     });
-    // Also grab any data-testid values present, for future targeting.
     const testids = Array.from(document.querySelectorAll("[data-testid]"))
-      .slice(0, 40)
+      .slice(0, 60)
       .map((n) => n.getAttribute("data-testid"));
+    const found = findAnswerNode();
     send({
       type: "scout-harvest-recon",
       url: location.href,
-      loggedOut: looksLoggedOut(),
+      broken: looksBroken(),
+      matchedSelector: found ? found.selector : null,
+      answerChain: found ? describeChain(found.node) : null,
       candidates,
       testids: Array.from(new Set(testids)),
       bodyLen: document.body ? document.body.innerText.length : 0,
@@ -92,9 +118,9 @@
   };
 
   const tick = () => {
-    if (looksLoggedOut()) {
-      send({ type: "scout-harvest-loggedout", url: location.href });
-      return; // no point scraping a login wall
+    if (looksBroken()) {
+      send({ type: "scout-harvest-broken", url: location.href });
+      return;
     }
     const found = findAnswerNode();
     if (found) {

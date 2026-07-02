@@ -3450,21 +3450,21 @@ chrome.runtime.onMessage.addListener((msg) => {
   // cookies survive and what the real answer-DOM selectors are. Streamed
   // answer text is captured but not yet re-rendered into our own UI.
   if (msg.type === "scout-harvest-recon") {
-    console.log("[YE][harvest] RECON", {
+    console.log("[YE][harvest] RECON — copy this object for the restyle:", {
       url: msg.url,
-      loggedOut: msg.loggedOut,
-      bodyLen: msg.bodyLen,
+      broken: msg.broken,
+      matchedSelector: msg.matchedSelector,
+      answerChain: msg.answerChain,
       candidates: msg.candidates,
       testids: msg.testids,
+      bodyLen: msg.bodyLen,
     });
     const statusEl = document.querySelector("#scout-embed-frame-wrap .scout-embed-frame-status");
-    if (statusEl && msg.loggedOut) statusEl.textContent = "Scout loaded logged-out (cookie issue)";
+    if (statusEl) statusEl.textContent = msg.broken ? "Scout couldn't load (sign-in wall)" : "";
     return;
   }
-  if (msg.type === "scout-harvest-loggedout") {
-    console.warn("[YE][harvest] Scout iframe is LOGGED OUT — third-party cookie partitioning likely blocking A1/A3/A1S:", msg.url);
-    const statusEl = document.querySelector("#scout-embed-frame-wrap .scout-embed-frame-status");
-    if (statusEl) statusEl.textContent = "Scout loaded logged-out (cookie issue)";
+  if (msg.type === "scout-harvest-broken") {
+    console.warn("[YE][harvest] Scout iframe looks broken (login wall, no answer):", msg.url);
     return;
   }
   if (msg.type === "scout-harvest-answer") {
