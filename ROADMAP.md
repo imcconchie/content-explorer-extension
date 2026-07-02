@@ -18,7 +18,7 @@ Repository facts:
 - **Scout iframe-embed WORKS (branch `scout-iframe-embed`, v0.1.7).** Iain confirmed Scout loads and answers inside the side-panel iframe — cookies survive, query auto-runs. Inline Scout is back, via embedding rather than API replay. Two display modes with a settings toggle ("Answer display: Native | Scout UI"), **Native (scrape) is default**:
   - **Native (B):** harvester streams cleaned answer HTML out of the frame; rendered in our own styled container; iframe parked offscreen but live.
   - **Scout UI (C):** Scout's own UI shown in the frame. Chrome-cropping (hiding Scout's header/tabs) still TODO — needs the `[YE][harvest] RECON` selector dump from a live session.
-- **Still needed from Iain:** paste the `[YE][harvest] RECON` console object so I can (1) tighten the scrape answer selector and (2) build the frame-mode chrome crop.
+- **Recon obtained via chrome-devtools MCP (no screenshot needed).** Inspected live Scout DOM directly: answers render as `<div class="… paragraph …">` blocks (stable `.paragraph` token — the rest is hashed Tailwind, zero `data-testid`s). In-text source links are `<a href>` wrapped in `<span data-it="citations…"><div class="inline-citation">`. Scrape now targets `.paragraph` precisely and unwraps citation wrappers to keep inline source links. Frame-mode crop hides the header / tab-nav / sign-in nudge by text heuristic. Also confirmed: **Scout answers anonymously** (rendered fine logged-out in the isolated devtools browser), so the embed doesn't hard-depend on the user's cookies for basic answers.
 - **Iain's homework:** send `SCOUT_OUTREACH.md` drafts — now a courtesy heads-up (we're embedding Scout) rather than a blocker.
 
 ## Shipped

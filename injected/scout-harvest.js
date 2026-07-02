@@ -42,32 +42,64 @@
     return !!signIn && body.length < 800;
   };
 
-  // Best-effort: find the element that holds the streamed answer. We look
-  // for the deepest element whose text grows over time, biased toward
-  // common assistant-message containers.
-  const ANSWER_HINTS = [
-    '[data-testid*="message"]',
-    '[data-testid*="answer"]',
-    '[data-role="assistant"]',
-    '[class*="answer"]',
-    '[class*="message"]',
-    'article',
-    'main',
-  ];
+  // Scout renders each answer paragraph as a <div> carrying a stable
+  // "paragraph" class token (confirmed live via chrome-devtools: the rest
+  // of the markup is hashed Tailwind utilities with no data-testids, so
+  // .paragraph is the one reliable hook). We collect all of them in order
+  // — that's the answer body with none of the surrounding chrome (tabs,
+  // header, sign-in nudge, sources footer).
+  const ANSWER_SELECTOR = ".paragraph";
+  // Fallback heuristic if Scout ever drops the .paragraph class.
+  const ANSWER_HINTS = ['[class*="markdown"]', '[class*="prose"]', "article", "main"];
 
-  const findAnswerNode = () => {
+  // Returns { nodes: [answer paragraph els], selector } or null.
+  const findAnswerNodes = () => {
+    const paras = document.querySelectorAll(ANSWER_SELECTOR);
+    if (paras.length) return { nodes: Array.from(paras), selector: ANSWER_SELECTOR };
     for (const sel of ANSWER_HINTS) {
       const nodes = document.querySelectorAll(sel);
-      if (!nodes.length) continue;
-      // pick the one with the most text
       let best = null, bestLen = 0;
       for (const n of nodes) {
         const len = (n.innerText || "").trim().length;
         if (len > bestLen) { best = n; bestLen = len; }
       }
-      if (best && bestLen > 40) return { node: best, selector: sel, len: bestLen };
+      if (best && bestLen > 40) return { nodes: [best], selector: sel };
     }
     return null;
+  };
+  // Back-compat shim for looksBroken(): any answer node present?
+  const findAnswerNode = () => {
+    const r = findAnswerNodes();
+    return r ? { node: r.nodes[0], selector: r.selector } : null;
+  };
+
+  // Frame-mode chrome crop. Hide Scout's own header, the All/Images/Videos/
+  // News tab nav, and the "Never lose a chat" sign-in nudge so the framed
+  // view shows just the answer. Text-driven (not class-driven) so it
+  // survives Tailwind class churn. Harmless in scrape mode (frame offscreen).
+  const cropChrome = () => {
+    // Tab nav: a <nav> whose trimmed text is exactly the four tab labels.
+    document.querySelectorAll("nav").forEach((nav) => {
+      const t = (nav.innerText || "").replace(/\s+/g, " ").trim();
+      if (/^All Images Videos News/.test(t) && t.length < 40) nav.style.display = "none";
+    });
+    // Sign-in nudge card.
+    document.querySelectorAll("div").forEach((d) => {
+      if (d.__yeCropped) return;
+      const t = (d.innerText || "").trim();
+      if (/^Never lose a chat/.test(t) && t.length < 200) { d.style.display = "none"; d.__yeCropped = true; }
+    });
+    // Top header/banner containing the Sign in control (only the topmost).
+    const signIn = document.querySelector('a[href*="login.yahoo.com"]');
+    if (signIn) {
+      let el = signIn;
+      // Walk up to a bar-like ancestor (short text, near top) and hide it.
+      for (let i = 0; i < 5 && el && el !== document.body; i++) {
+        const t = (el.innerText || "").trim();
+        if (t.length < 60) { el.style.display = "none"; break; }
+        el = el.parentElement;
+      }
+    }
   };
 
   let reconSent = false;
@@ -131,11 +163,24 @@
       for (const child of kids) {
         if (child.nodeType === 1) {
           if (KILL_TAGS.has(child.tagName)) { child.remove(); continue; }
+          // Scout wraps in-text source links in a citation widget:
+          //   <span data-it="citations:…"><div class="inline-citation"><a href="…">term</a></div></span>
+          // The <a> is a real source link we want to keep, but the wrapper
+          // <div>/<span> only render inline via classes we're about to strip
+          // (a bare <div> would break the sentence onto its own line). So we
+          // UNWRAP these wrappers after processing — keeping the inline <a>.
+          const dataIt = child.getAttribute && child.getAttribute("data-it");
+          const cls = (child.className && typeof child.className === "string") ? child.className : "";
+          const isCitationWrap = (dataIt && /citation/i.test(dataIt)) || /inline-citation/i.test(cls);
           // strip all attributes except href on anchors
           for (const attr of Array.from(child.attributes)) {
             if (!(child.tagName === "A" && attr.name === "href")) child.removeAttribute(attr.name);
           }
           walk(child);
+          if (isCitationWrap) {
+            while (child.firstChild) el.insertBefore(child.firstChild, child);
+            child.remove();
+          }
         }
       }
     };
@@ -144,20 +189,26 @@
   };
 
   const tick = () => {
+    cropChrome();
     if (looksBroken()) {
       send({ type: "scout-harvest-broken", url: location.href });
       return;
     }
-    const found = findAnswerNode();
+    const found = findAnswerNodes();
     if (found) {
       lastAnswerSelector = found.selector;
-      const text = (found.node.innerText || "").trim();
+      // Join all answer paragraphs in document order.
+      const text = found.nodes.map((n) => (n.innerText || "").trim()).filter(Boolean).join("\n\n").trim();
       if (text && text !== lastText) {
         lastText = text;
+        const html = found.nodes.map((n) => {
+          const inner = extractRichHtml(n);
+          return inner ? `<p>${inner}</p>` : "";
+        }).join("");
         send({
           type: "scout-harvest-answer",
           text,
-          html: extractRichHtml(found.node),
+          html,
           selector: found.selector,
           url: location.href,
         });
