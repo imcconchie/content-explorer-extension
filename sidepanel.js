@@ -2958,7 +2958,16 @@ function renderFollowupBar(actionsEl, chatId, query) {
 
 async function runScoutInline(query, displayQuery, kind = "overview", opts = {}) {
   if (!SCOUT_INLINE_ENABLED) {
-    chrome.tabs.create({ url: SCOUT.fallbackUrl(query) });
+    const url = SCOUT.fallbackUrl(query);
+    console.log("[YE] Scout inline disabled — opening fallback tab:", url);
+    try {
+      await chrome.tabs.create({ url });
+    } catch (err) {
+      console.error("[YE] chrome.tabs.create failed for Scout fallback:", err);
+      // Last-ditch fallback: try window.open (works in side panel context
+      // via user-gesture inheritance from the click that triggered this).
+      window.open(url, "_blank");
+    }
     return;
   }
   const { viaBack = false } = opts;
