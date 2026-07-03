@@ -15,31 +15,32 @@ Repository facts:
 
 ## Now (in progress)
 
-- **Scout iframe-embed WORKS (branch `scout-iframe-embed`, v0.1.7).** Iain confirmed Scout loads and answers inside the side-panel iframe — cookies survive, query auto-runs. Inline Scout is back, via embedding rather than API replay. Two display modes with a settings toggle ("Answer display: Native | Scout UI"), **Native (scrape) is default**:
-  - **Native (B):** harvester streams cleaned answer HTML out of the frame; rendered in our own styled container; iframe parked offscreen but live.
-  - **Scout UI (C):** Scout's own UI shown in the frame. Chrome-cropping (hiding Scout's header/tabs) still TODO — needs the `[YE][harvest] RECON` selector dump from a live session.
-- **Recon obtained via chrome-devtools MCP (no screenshot needed).** Inspected live Scout DOM directly: answers render as `<div class="… paragraph …">` blocks (stable `.paragraph` token — the rest is hashed Tailwind, zero `data-testid`s). In-text source links are `<a href>` wrapped in `<span data-it="citations…"><div class="inline-citation">`. Scrape now targets `.paragraph` precisely and unwraps citation wrappers to keep inline source links. Frame-mode crop hides the header / tab-nav / sign-in nudge by text heuristic. Also confirmed: **Scout answers anonymously** (rendered fine logged-out in the isolated devtools browser), so the embed doesn't hard-depend on the user's cookies for basic answers.
-- **Iain's homework:** send `SCOUT_OUTREACH.md` drafts — now a courtesy heads-up (we're embedding Scout) rather than a blocker.
+- **Between phases.** Scout inline embed complete (v0.1.12) and merging to `main`. Next: branch `phase-1-property-tiles` for the per-property Yahoo tiles (Finance / Sports / News from direct APIs, no LLM).
+- **Iain's homework:** send `SCOUT_OUTREACH.md` drafts — now a courtesy heads-up (we're embedding Scout) rather than a blocker; and the Search API v3 proxy decision (see Open questions).
 
 ## Shipped
 
-_No versioned CWS releases yet — pre-v0.1.0 CWS submission._
+_No versioned CWS releases yet — pre-v0.1.0 CWS submission. All versions below run unpacked in Iain's Chrome._
 
-**Phase 0 — merged to `main` at `28e9a72`, currently v0.1.4** (running unpacked in Iain's Chrome; not yet on CWS):
+**Scout inline — WORKING via iframe embed (v0.1.5 → v0.1.12).** After the API-replay and MAIN-world routes were both 403'd at Envoy, the working approach is embedding Scout's real chat page in the side panel so the fetch rides a genuine user gesture. Details:
+- Two display modes, settings toggle "Answer display: Native | Scout UI", **Native (scrape) is default**.
+- **Native:** `injected/scout-harvest.js` scrapes the answer container (common ancestor of `.paragraph` nodes) and streams cleaned semantic HTML — paragraphs, bullet lists, tables, headings, inline source links — rendered in our own `.scout-embed-answer` styling with link hover-preview cards. Interleaved section-questions + Scout's bottom suggestions surface as "Ask a follow-up" chips (click launches a fresh embed).
+- **Scout UI:** Scout's own page shown in-frame, chrome cropped (header / tab-nav / sign-in nudge hidden).
+- DOM selectors (`.paragraph`, `animate-suggestion-in`, citation wrappers) were pinned down by inspecting live Scout via the chrome-devtools MCP.
+- DNR rule 2 strips `X-Frame-Options` / CSP `frame-ancestors` on scout.yahoo.com sub_frames so it can be framed at all.
+
+**Phase 0 investigation (v0.1.0 → v0.1.4):**
 - `SEARCH_API.md` — Yahoo Search API v3 identified. Contact `skirk` in Consumer Search Core, precedent APIGTWY-976 (Orion iOS). Recommendation: thin proxy in Phase 2 (decision pending Iain).
-- `SCOUT_FAILURE.md` + `SCOUT_MAINWORLD.md` + `SCOUT_OUTREACH.md` — full Scout inline diagnosis. MAIN-world workaround built and rejected (Envoy still 403s even from Scout's own realm). Inline disabled behind `SCOUT_INLINE_ENABLED = false` in `sidepanel.js`; Ask Scout / follow-ups / related chips all fall through to new-tab `scout.yahoo.com` via `SCOUT.fallbackUrl`.
-- MAIN-world scaffolding (`injected/scout-bridge.js`, `injected/scout-mainworld.js`, background.js bridge) retained behind the flag — cheap to keep and the fastest re-enable path if Scout/sidekick unblock us.
-- Version stamp mechanism working; per-commit patch bump convention established.
+- `SCOUT_FAILURE.md` + `SCOUT_MAINWORLD.md` + `SCOUT_OUTREACH.md` — full Scout inline diagnosis (API replay + MAIN-world both 403'd; superseded by the working iframe embed above).
+- Version stamp mechanism + per-commit patch bump convention established.
 - `SCOUT_EMBED.md` marked SUPERSEDED (retained for UI-contract context).
 
 ## Known issues / notable failures
 
-- **Scout inline streaming — MAIN-world workaround failed; inline disabled in v0.1.2.** Iain manually verified: MAIN-world injection works (bridge and mainworld scripts load, fetch runs from `scout.yahoo.com` origin with cookies), but the POST to `/api/v1/chat?fr=sct` still returns HTTP 403. Discriminator is NOT "which realm" — most likely **transient user activation state** (fetch in a `message` event handler carries no user gesture). Falsification note added to top of `SCOUT_MAINWORLD.md`. Inline behavior in `sidepanel.js` is now guarded by `SCOUT_INLINE_ENABLED = false`; Ask Scout / follow-up / related chips all fall through to new-tab Scout via `SCOUT.fallbackUrl(query)`. MAIN-world scaffolding retained in the tree behind the flag. **Next step:** send `SCOUT_OUTREACH.md` drafts to Scout eng / sidekick owners — this is now Phase 0's critical unblock, not a nice-to-have.
-- **Search API v3 cannot be called directly from the extension.** OAuth2 credentials can't ship in the bundle; Confluence explicitly directs client-side would-be callers to the Search L7 team. This contradicts the approved plan's "no backend service" rule for v1. Three options documented in `SEARCH_API.md#impact-on-plan`; recommendation is **A — add a thin Yahoo-hosted search proxy in Phase 2**, at much smaller scope than the Bedrock backend we already ruled out. Decision pending Iain.
-- **Correction to plan input:** Lens's Shopping fetcher does NOT fall back to DDG (my exploration agent had that wrong). It generates direct Amazon / Walmart / Target search URLs. Lens punted on true Yahoo Shopping search entirely. No Phase change needed, but the plan's `SHOPPING` framing should not assume there's a Yahoo Shopping precedent to lean on.
-- **Uncommitted v0.20.0.2 refactor upstream.** Iain's local `~/Documents/DEV/yahoo-content-guide` has uncommitted changes (client-side UUIDv7 minting, minimal Scout body, `Sec-Fetch-*` DNR rules) that migrate Scout to the new one-step flow. Still 403s. `yahoo-everywhere` was cloned from `d8f9be7 v0.20.0` and doesn't have these changes yet — bring them forward as part of whichever Scout fix path we choose (unless we ship with inline disabled, in which case we don't need them).
-- **Search API v3 cannot be called directly from the extension.** OAuth2 credentials can't ship in the bundle; Confluence explicitly directs client-side would-be callers to the Search L7 team. This contradicts the approved plan's "no backend service" rule for v1. Three options documented in `SEARCH_API.md#impact-on-plan`; recommendation is **A — add a thin Yahoo-hosted search proxy in Phase 2**, at much smaller scope than the Bedrock backend we already ruled out. Decision pending Iain.
-- **Correction to plan input:** Lens's Shopping fetcher does NOT fall back to DDG (my exploration agent had that wrong). It generates direct Amazon / Walmart / Target search URLs. Lens punted on true Yahoo Shopping search entirely. No Phase change needed, but the plan's `SHOPPING` framing should not assume there's a Yahoo Shopping precedent to lean on.
+- **Direct Scout API + MAIN-world are dead ends (superseded by embed).** `POST /api/v1/chat?fr=sct` returns 403 at Envoy edge for any script-initiated fetch, even from Scout's own realm via MAIN-world injection — the gate is almost certainly transient user activation. The iframe embed sidesteps this by using Scout's real UI. MAIN-world scaffolding (`injected/scout-bridge.js`, `scout-mainworld.js`, the background.js bridge, `SCOUT_INLINE_ENABLED` flag) is retained behind the flag for the fast re-enable path if Scout/sidekick ever expose an extension API. Full detail in `SCOUT_FAILURE.md`.
+- **Search API v3 cannot be called directly from the extension.** OAuth2 credentials can't ship in the bundle; Confluence directs client-side callers to the Search L7 team. Contradicts the plan's "no backend service" v1 rule. Three options in `SEARCH_API.md#impact-on-plan`; recommendation is **A — thin Yahoo-hosted search proxy in Phase 2**. Decision pending Iain.
+- **Correction to plan input:** Lens's Shopping fetcher does NOT fall back to DDG — it generates direct Amazon / Walmart / Target search URLs; Lens punted on true Yahoo Shopping search. No Yahoo Shopping precedent to lean on.
+- **Uncommitted v0.20.0.2 refactor upstream** in `~/Documents/DEV/yahoo-content-guide` (client-side UUIDv7 minting, minimal Scout body, `Sec-Fetch-*` DNR rules) was brought forward into this repo during the Scout work; no longer an open item.
 
 ## Deferred (post-v1)
 
@@ -56,10 +57,16 @@ Post-v1 candidates to revisit if the extension gets traction:
 - Real Scout handoff with structured context, once we understand the current Scout API shape.
 - Right-panel widget as a user-choice alternative to the side panel — only if it can avoid covering ads.
 
+Scout inline embed — polish deferred to later (working today, these are refinements):
+- **Inline section-questions rendered in place.** Scout interleaves a question mid-answer; we currently promote it to the bottom "Ask a follow-up" chips for consistency + robustness. Keeping it styled as a card *in place* needs: a sanitizer marker that survives the allow-list, a post-render click-handler pass, split detection (two question paths), and risks false-positive cards mid-prose. ~30–60 min. Deferred — see chat rationale.
+- **Threaded follow-ups.** Follow-up chips currently launch a *fresh* Scout answer (loses prior conversation context), same as the original inline. True threading — where clicking inserts the sub-answer below and Scout remembers the conversation — means driving Scout's own follow-up input inside the frame. Larger effort; the natural companion to inline-in-place questions.
+- **Frame-mode crop resilience.** The "Scout UI" mode crop hides header/tab-nav/sign-in-nudge by text heuristic; will need updating if Scout restructures. Native (default) mode is unaffected.
+
 ## Open questions
 
-- **Search API v2 / proxy decision** — Search API v3 exists (see `SEARCH_API.md`) but needs a Yahoo-hosted proxy. Iain to decide: (A) add the thin proxy in Phase 2, (B) stay on SRP scraping for v1 and defer, or (C) push Search L7 for extension-direct access.
-- **Scout fix path** — Iain to pick: (1) send outreach and wait for a server-side answer; (2) prototype MAIN-world content-script injection into a hidden Scout tab (~150 LOC); (3) HAR-level diff with `SSLKEYLOGFILE` decryption to confirm the transport-layer hypothesis; (4) ship v0.1.0 with inline disabled and fall back to new-tab Scout. Combinations valid — (1)+(4) is the fastest safe posture.
+- **Search API v3 / proxy decision** — Search API v3 exists (see `SEARCH_API.md`) but needs a Yahoo-hosted proxy. Iain to decide: (A) add the thin proxy in Phase 2, (B) stay on SRP scraping for v1 and defer, or (C) push Search L7 for extension-direct access.
+- **Scout fix path — RESOLVED via iframe embed.** API replay and MAIN-world both failed (Envoy 403). The shipping approach is embedding Scout's real page (working, v0.1.12). Outreach to Scout/sidekick is now optional (courtesy + potential future API), not a blocker.
+- **Homepage 3.1.4 coexistence & migration** — still open; needs the Curtis Holland conversation before v1.0 (clean replacement vs. ship-alongside-and-prompt).
 - **Homepage 3.1.4 coexistence & migration** — clean replacement (coordinate with Curtis Holland's team to sunset 3.1.4) vs. ship independently and prompt users. Needs Curtis conversation before v1.0.
 - **Yahoo attribution header** — Homepage 3.1.4 sends a DNR-injected header on main-frame requests to `*.yahoo.com` that identifies the extension to Yahoo backends. Do we need an equivalent? Ask Curtis.
 - **Chrome Web Store review** — `<all_urls>` + `chrome_url_overrides.newtab` + `declarativeNetRequestWithHostAccess` is a permission profile that draws scrutiny; expect 2–3 weeks. Internal enterprise-policy distribution as a beta channel would be faster.
