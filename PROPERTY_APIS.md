@@ -17,14 +17,23 @@ Two-step: bootstrap a crumb, then call quote/search with it. Crumb needs `.yahoo
    - **This is a clean general news-search endpoint** (returns real articles for any query, not just tickers) — a candidate News source (see News section).
 4. **Chart** (optional, for sparklines): `GET https://query2.finance.yahoo.com/v8/finance/chart/<symbol>?interval=1d&range=5d&crumb=<crumb>`. Lens notes chart works even without a crumb.
 
-## Sports — WORKING, needs a follow-up call ⚠️
+## Sports — WORKING via the `pills` REST endpoint ✅ (2026-07 update)
 
-`graphite.sports.yahoo.com/v1/query/<namespace>/<query>` — no auth (credentials: omit).
+**Use `mrest.sports.yahoo.com/api/v8/common/pills`** — a clean REST endpoint (NOT graphite's opaque saved-queries), verified live returning rich data with `Access-Control-Allow-Origin: *` (works from any origin, including the extension, `credentials: "omit"`).
 
-- **League news list:** `GET .../mrest/leagueNewsList?leagueId=nfl&tz=UTC&lang=en-US&ysp_source=sportacular_cs` → `200`.
-  - Shape: `data.leagues[0].newsList.{lang, uuid}`. **Returns only a `uuid` (the list id), not the articles.** Fetching the actual news items needs a second graphite query keyed on that uuid — the exact query name is a Phase 1 impl detail to pin down during build.
-- **Game summary:** `.../mrest/gameSummary?gameIds=<id>&tz=UTC&lang=en-US&ysp_source=sportacular_cs` — includes Yahoo's own `aiGameSummary` text. Needs a game id (from a schedule/scoreboard query).
-- Practical Phase 1 shape: detect a league/team → show latest standings/scores or the AI game summary. The two-hop nature (metadata → items) makes Sports slightly more work than Finance.
+`GET https://mrest.sports.yahoo.com/api/v8/common/pills?teamIds=<id>[,<id>...]&addTeamLogos=true&lang=en-US&region=US&tz=UTC&ysp_source=next-app-sports` → `200`.
+
+- Keyed by **team ids** (`nfl.t.14`, `mlb.t.19`, `nba.t.12`, `nhl.t.8`). A `leagueIds`/`leagues` param is NOT supported (404) — team ids are required.
+- Returns `Pills[]`, each with a `Game` object containing everything a tile needs:
+  - Teams: `AwayTeamFullName`/`HomeTeamFullName`, `AwayTeamAbbrev`/`HomeTeamAbbrev`, primary/secondary colors, `AwayTeamLogoLightUrl`/`...DarkUrl` (light+dark logos!).
+  - Score + status: `AwayScore`, `HomeScore`, `GameStatus` (SCHEDULED/FINAL/live), `Inning`/`PeriodTimeDisplayAbbr`, `StartTime`, `TvStations`, `Venue`.
+  - Records/standings: `HomeWins`/`HomeLosses`/`HomePlace`/`HomeDivision` (+ Away equivalents).
+  - Editorial: `GameTeaser` (a real headline, e.g. "Dodgers score 12 unanswered runs, rout NL West rival Padres"), `GameUrl` (link to the Yahoo game page), odds.
+- Confirmed: `teamIds=nfl.t.14` → 200 with 8 pills (that team's recent + upcoming games).
+
+**Remaining build task — team-name → team-id map.** The tile detects a team in the article and needs its `<league>.t.<n>` id. Team ids are stable and harvestable: a league standings page (e.g. `sports.yahoo.com/nfl/standings/`) embeds all of them (confirmed: 32 NFL ids `nfl.t.1..30,33,34`). Build step: assemble a static `lib/sports-teams.js` map of team name / nickname / city / abbrev → id for NFL/NBA/MLB/NHL (~124 teams), either by parsing standings pages or calling `pills` with harvested ids (its `Game` objects return full names + abbrevs per id). Static + stable, no runtime dependency.
+
+Also available (secondary): graphite `mrest/leagueNewsList` (→ news-list uuid) and `mrest/gameSummary?gameIds=<id>` (Yahoo's own `aiGameSummary` text). Not needed for the core tile now that `pills` provides scores + teaser directly.
 
 ## News (NCP frontpage) — reachable but returned 0 items ⚠️
 
@@ -35,7 +44,7 @@ Two-step: bootstrap a crumb, then call quote/search with it. Crumb needs `.yahoo
 ## Implications for Phase 1
 
 - **Finance tile is the high-value, low-effort win** — one crumb bootstrap + one quote call, rich structured data. Build first.
-- **Sports tile** is worth it but needs the metadata→items second hop worked out.
+- **Sports tile** is a solid win via the `pills` endpoint (scores + records + logos + teaser, CORS `*`). Only build dependency is the static team-id map.
 - **A dedicated "News" property tile may be redundant** with Content Guide's existing "Go Deeper / Related on Yahoo" search results (which already surface Yahoo news for the article). Consider folding entity-keyed news into the existing sections rather than a separate tile, or use `v1/finance/search` if we want a distinct entity-scoped news tile.
 - **Entity detection drives which tiles show.** Finance → detected ticker(s); Sports → detected league/team; both gated so tiles only appear when relevant (no empty Finance tile on a politics article). Client-side heuristics only (regex tickers, team dictionary), no LLM.
 - **Crumb/session caching:** cache the crumb in the service worker (~50 min TTL, per Lens) so we bootstrap once, not per request.
