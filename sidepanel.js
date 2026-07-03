@@ -3074,6 +3074,7 @@ function runScoutEmbed(query, displayQuery) {
     <div class="scout-embed-scraped" aria-live="polite">
       <div class="scout-embed-scraped-waiting">Asking Scout…</div>
       <div class="scout-embed-scraped-body scout-embed-answer"></div>
+      <div class="scout-embed-related scout-embed-scraped-followups" style="display:none;"></div>
     </div>
     <iframe class="scout-embed-frame"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-storage-access-by-user-activation"
@@ -3586,6 +3587,26 @@ chrome.runtime.onMessage.addListener((msg) => {
         body.querySelectorAll("table").forEach((t) => t.classList.add("scout-embed-table"));
       } else {
         body.textContent = msg.text || "";
+      }
+    }
+    // Suggested follow-up questions → clickable chips; clicking launches a
+    // fresh Scout embed with that question (reuses the related-chip styling).
+    const related = wrap.querySelector(".scout-embed-scraped-followups");
+    if (related) {
+      const fps = Array.isArray(msg.followups) ? msg.followups : [];
+      if (fps.length) {
+        related.innerHTML = "";
+        for (const q of fps) {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = "scout-embed-related-chip";
+          chip.textContent = q;
+          chip.addEventListener("click", () => runScoutEmbed(q, q));
+          related.appendChild(chip);
+        }
+        related.style.display = "flex";
+      } else {
+        related.style.display = "none";
       }
     }
     return;

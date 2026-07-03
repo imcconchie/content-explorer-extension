@@ -210,6 +210,23 @@
     return html.slice(0, 80000);
   };
 
+  // Scout's suggested follow-up questions render as
+  // <div role="button" class="animate-suggestion-in …">Question?</div>
+  // under an "Ask a follow up" heading. The "animate-suggestion-in" token
+  // is the stable hook (same flavour as .paragraph).
+  const collectFollowups = () => {
+    const qs = [];
+    document.querySelectorAll('[role="button"]').forEach((b) => {
+      const cls = (b.className && typeof b.className === "string") ? b.className : "";
+      if (!/animate-suggestion-in/.test(cls)) return;
+      const t = (b.innerText || "").trim();
+      if (t && t.length > 8 && t.length < 240) qs.push(t);
+    });
+    return Array.from(new Set(qs)).slice(0, 6);
+  };
+
+  let lastFollowups = "";
+
   const tick = () => {
     cropChrome();
     if (looksBroken()) {
@@ -220,12 +237,16 @@
     if (found) {
       lastAnswerSelector = found.selector;
       const text = (found.node.innerText || "").trim();
-      if (text && text !== lastText) {
+      const followups = collectFollowups();
+      const fpKey = followups.join("|");
+      if ((text && text !== lastText) || (fpKey && fpKey !== lastFollowups)) {
         lastText = text;
+        lastFollowups = fpKey;
         send({
           type: "scout-harvest-answer",
           text,
           html: extractRichHtml(found.node),
+          followups,
           selector: found.selector,
           url: location.href,
         });
