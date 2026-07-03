@@ -1578,6 +1578,31 @@
       background-position: center;
     }
 
+    /* Follow-up chips in the native scrape view. The shared --color-bg-chip
+       equals --color-bg-surface in dark mode (both carbon.2), so chips
+       vanished — give them a darker inset bg + border for real contrast in
+       both themes, and align the reply arrow to the top for wrapped text. */
+    .scout-embed-scraped-followups { margin-top: 14px; gap: 6px; }
+    .scout-embed-followups-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--color-text-secondary);
+      margin-bottom: 2px;
+    }
+    .scout-embed-scraped-followups .scout-embed-related-chip {
+      background: var(--color-bg-page);
+      border: 1px solid var(--color-border);
+      align-items: flex-start;
+      padding: 10px 14px;
+    }
+    .scout-embed-scraped-followups .scout-embed-related-chip::before { margin-top: 2px; }
+    .scout-embed-scraped-followups .scout-embed-related-chip:hover {
+      background: var(--color-bg-chip-hover);
+      border-color: var(--color-accent);
+    }
+
     .scout-embed-actions {
       margin-top: 12px;
       display: flex;

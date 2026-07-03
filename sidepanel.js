@@ -3596,6 +3596,10 @@ chrome.runtime.onMessage.addListener((msg) => {
       const fps = Array.isArray(msg.followups) ? msg.followups : [];
       if (fps.length) {
         related.innerHTML = "";
+        const label = document.createElement("div");
+        label.className = "scout-embed-followups-label";
+        label.textContent = "Ask a follow-up";
+        related.appendChild(label);
         for (const q of fps) {
           const chip = document.createElement("button");
           chip.type = "button";

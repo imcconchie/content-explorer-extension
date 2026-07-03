@@ -173,9 +173,23 @@
     return n;
   };
 
+  // Is this element a standalone "section question" Scout interleaves in
+  // the answer (a short, leaf-ish block ending in "?" that is NOT one of
+  // Scout's prose .paragraph blocks and holds no lists/tables)? We pull
+  // these out of the answer body and surface them as question chips
+  // alongside the bottom follow-ups, so every question reads as a question.
+  const isInlineQuestion = (el, isParagraph) => {
+    if (isParagraph) return false;
+    const t = (el.innerText || "").trim();
+    if (!/[?]\s*$/.test(t) || t.length < 10 || t.length > 200) return false;
+    if (el.querySelector(".paragraph, table, ul, ol, h1, h2, h3, h4, h5, h6")) return false;
+    return true;
+  };
+
   const extractRichHtml = (node) => {
+    const inlineQuestions = [];
     let clone;
-    try { clone = node.cloneNode(true); } catch (_) { return ""; }
+    try { clone = node.cloneNode(true); } catch (_) { return { html: "", inlineQuestions }; }
     const walk = (el) => {
       for (const child of Array.from(el.childNodes)) {
         if (child.nodeType !== 1) continue;
@@ -184,6 +198,12 @@
         const dataIt = (child.getAttribute && child.getAttribute("data-it")) || "";
         const isCitation = /inline-citation/i.test(cls) || /citation/i.test(dataIt);
         const isParagraph = /(^|\s)paragraph(\s|$)/.test(cls);
+        // Pull out interleaved section-questions before we strip their markup.
+        if (isInlineQuestion(child, isParagraph)) {
+          inlineQuestions.push((child.innerText || "").trim());
+          child.remove();
+          continue;
+        }
         // strip attributes (keep href on anchors)
         for (const attr of Array.from(child.attributes)) {
           if (!(child.tagName === "A" && attr.name === "href")) child.removeAttribute(attr.name);
@@ -197,8 +217,7 @@
       }
     };
     walk(clone);
-    // Wrap any loose top-level text (e.g. a sub-question Scout renders
-    // between sections) in <p> so nothing lands unstyled.
+    // Wrap any loose top-level text in <p> so nothing lands unstyled.
     for (const child of Array.from(clone.childNodes)) {
       if (child.nodeType === 3 && child.textContent.trim()) {
         const p = clone.ownerDocument.createElement("p");
@@ -206,8 +225,8 @@
         child.replaceWith(p);
       }
     }
-    const html = (clone.innerHTML || "").replace(/>\s+</g, "><").trim();
-    return html.slice(0, 80000);
+    const html = (clone.innerHTML || "").replace(/>\s+</g, "><").trim().slice(0, 80000);
+    return { html, inlineQuestions };
   };
 
   // Scout's suggested follow-up questions render as
@@ -237,7 +256,10 @@
     if (found) {
       lastAnswerSelector = found.selector;
       const text = (found.node.innerText || "").trim();
-      const followups = collectFollowups();
+      const { html, inlineQuestions } = extractRichHtml(found.node);
+      // Merge interleaved section-questions with the bottom follow-ups,
+      // de-duplicated, preserving order (inline ones first).
+      const followups = Array.from(new Set([...inlineQuestions, ...collectFollowups()])).slice(0, 8);
       const fpKey = followups.join("|");
       if ((text && text !== lastText) || (fpKey && fpKey !== lastFollowups)) {
         lastText = text;
@@ -245,7 +267,7 @@
         send({
           type: "scout-harvest-answer",
           text,
-          html: extractRichHtml(found.node),
+          html,
           followups,
           selector: found.selector,
           url: location.href,
