@@ -57,6 +57,9 @@ Post-v1 candidates to revisit if the extension gets traction:
 - Real Scout handoff with structured context, once we understand the current Scout API shape.
 - Right-panel widget as a user-choice alternative to the side panel — only if it can avoid covering ads.
 
+Phase 1 property tiles — styling + News NCP deferred:
+- **Finance tile visual polish.** Functional as of v0.1.13 but the styling needs a cleanup pass in a future rev (spacing, typography, dark-mode balance, news-item treatment). Data layer + structure are settled; this is purely visual.
+
 Phase 1 property tiles — News NCP tile deferred:
 - **Dedicated entity-keyed News tile via NCP `stream_view`.** Held for a future build because it overlaps with Content Guide's existing "Go Deeper / Related on Yahoo" sections, which already surface Yahoo news for the article. Recon (`PROPERTY_APIS.md`) confirmed the NCP endpoint 200s but returned 0 items with default params. To switch it on later would require: (1) discovering the correct `listId`/namespace (or an entity-query variant of the NCP GraphQL) that returns entity-relevant items rather than the fixed editorial homepage stream; (2) deciding whether it replaces or complements the existing Go Deeper results (avoid showing the same articles twice); (3) a relevance/dedup pass against what Go Deeper already renders. Until then, if we want a distinct news element we can lean on the already-validated Finance `v1/finance/search` endpoint. NCP `stream_view` is still the right source for the Phase 3 New Tab editorial feed.
 

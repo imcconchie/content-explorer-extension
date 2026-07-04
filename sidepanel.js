@@ -1764,10 +1764,14 @@ function loadPropertyTiles(title, description) {
     (payload) => {
       if (chrome.runtime.lastError || !payload) return;
       const fins = Array.isArray(payload.finance) ? payload.finance : [];
-      if (!fins.length) return; // no tiles → leave the container out entirely
+      const sports = Array.isArray(payload.sports) ? payload.sports : [];
+      if (!fins.length && !sports.length) return; // no tiles → no container
       const c = ensurePropertyTilesContainer();
       c.innerHTML = "";
       for (const fin of fins) c.appendChild(renderFinanceTile(fin));
+      if (typeof renderSportsTile === "function") {
+        for (const g of sports) c.appendChild(renderSportsTile(g));
+      }
     }
   );
 }

@@ -1,7 +1,7 @@
 // Property-tile data + entity detection (Phase 1). Classic worker scripts
 // attaching globals: ydFinanceQuote / ydFinanceNewsSearch (yahoo-direct.js),
 // extractFinanceCandidates (entity-extractor.js).
-importScripts("lib/entity-extractor.js", "lib/yahoo-direct.js");
+importScripts("lib/sports-teams.js", "lib/entity-extractor.js", "lib/yahoo-direct.js");
 
 // Known Yahoo News aggregation partners — articles from these sources
 // are commonly syndicated and available for free on Yahoo News.
@@ -1239,6 +1239,17 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         }
       } catch (e) {
         // Non-fatal: a failed property just means no tile.
+      }
+
+      // --- Sports ---
+      try {
+        const teamIds = extractSportsCandidates(text);
+        if (teamIds.length) {
+          const games = await ydSportsGames(teamIds);
+          if (games.length) payload.sports = games.slice(0, 2);
+        }
+      } catch (e) {
+        // Non-fatal.
       }
 
       sendResponse(payload);
