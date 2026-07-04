@@ -6,6 +6,8 @@ Related documents:
 - `CHANGELOG.md` — release notes (what shipped in each version)
 - `SEARCH_API.md` — Phase 0 technical reference for the search endpoint we build against
 - `SCOUT_FAILURE.md` / `SCOUT_MAINWORLD.md` / `SCOUT_OUTREACH.md` — Scout inline break analysis, MAIN-world fix design, and outreach drafts
+- `PROPERTY_APIS.md` — Phase 1 direct-API reference (Finance, Sports)
+- `WATCH_AND_SHOP.md` — research on body-text entity scanning + "Where to Watch"/JustWatch/Yahoo Shopping affiliate findings (not yet buildable)
 - `~/.claude/plans/it-s-been-a-minute-gleaming-ocean.md` — the approved plan this repo is implementing
 
 Repository facts:
@@ -59,6 +61,11 @@ Post-v1 candidates to revisit if the extension gets traction:
 
 Phase 1 property tiles — styling + News NCP deferred:
 - **Finance + Sports tile visual polish.** Functional as of v0.1.14 but the styling needs a cleanup pass in a future rev (spacing, typography, dark-mode balance, news-item treatment). Data layer + structure are settled; this is purely visual.
+
+Phase 1 property tiles — "Where to Watch" + shopping/affiliate (research only, see `WATCH_AND_SHOP.md`):
+- **Yahoo's "What to Watch" homepage widget is powered by JustWatch** (third-party streaming-availability aggregator; Yahoo is a licensed content partner via JustWatch's "Content Partner Export API"), not a reusable first-party Yahoo API. Replicating a "where to watch this game/show/movie" card requires either an internal ask (does Yahoo expose a partner-facing Knowledge Graph movie/TV lookup?) or a new commercial JustWatch integration — both out of scope until answered.
+- **Yahoo Shopping's affiliate-redirect mechanism is real** (`shopping.yahoo.com/rdlw?merchantId=...&signature=...`, confirmed live wrapping a Ticketmaster link) but merchant-credential-gated — not constructible without partner access.
+- **Next step (not started):** bundle a question into the pending Search API v3 / Scout outreach (`SCOUT_OUTREACH.md`) asking Curtis Holland's team whether an internal streaming-availability or shopping-affiliate API exists for partner use.
 
 Phase 1 property tiles — league-level articles (no tile for now):
 - **League-level / player-driven sports articles get no tile.** Detection is team-name based (nickname, or nickname+city for common/shared names). Articles that name a *league* and *players* but no team — e.g. an "NBA free agency: LeBron James, Kawhi Leonard, Jaylen Brown" roundup (`sports.yahoo.com/nba/live/...`) — match nothing, by design. Investigated the alternatives and all fell short: player→team maps are volatile (wrong precisely during trades/free agency); a league scoreboard via `pills` (seed with the league's team ids) works in-season but returns empty pills in the offseason (verified live for NBA in July); league news via `v1/finance/search` works year-round but duplicates Go Deeper (the same reason the News NCP tile is deferred). **Decision: leave league articles tile-less.** Revisit if we crack a clean, year-round, distinctive data source — most likely a **standings API** (standings are always meaningful and non-redundant, but so far only available embedded in the standings page's SSR/RSC, no clean JSON GET found). A `graphite`/`mrest` standings query name would unblock a league standings tile.
