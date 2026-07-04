@@ -1,3 +1,8 @@
+// Property-tile data + entity detection (Phase 1). Classic worker scripts
+// attaching globals: ydFinanceQuote / ydFinanceNewsSearch (yahoo-direct.js),
+// extractFinanceCandidates (entity-extractor.js).
+importScripts("lib/entity-extractor.js", "lib/yahoo-direct.js");
+
 // Known Yahoo News aggregation partners — articles from these sources
 // are commonly syndicated and available for free on Yahoo News.
 // Hostname Set for exact matching (no false positives from substring overlap).
@@ -1202,6 +1207,42 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       })
       .then((result) => sendResponse(result))
       .catch(() => sendResponse({ count: null, thumbnail: null }));
+    return true;
+  }
+
+  // Per-property tiles (Phase 1): detect entities in the article text,
+  // fetch direct Yahoo property data, return a shaped payload. No LLM.
+  // Finance now; sports lands in a later commit.
+  if (request.action === "fetchPropertyTiles") {
+    (async () => {
+      const text = [request.title, request.description].filter(Boolean).join(". ");
+      const payload = {};
+
+      // --- Finance ---
+      try {
+        const candidates = extractFinanceCandidates(text);
+        if (candidates.length) {
+          const quotes = await ydFinanceQuote(candidates);
+          // Only keep tickers that resolved to a real price (verification
+          // step — kills false positives from the company dictionary).
+          const finance = [];
+          for (const sym of candidates) {
+            const q = quotes[sym];
+            if (q && q.price != null) finance.push(q);
+          }
+          // Enrich the single top match with a few headlines.
+          if (finance.length) {
+            const top = finance[0];
+            top.news = await ydFinanceNewsSearch(top.name || top.symbol, 3);
+            payload.finance = finance.slice(0, 2);
+          }
+        }
+      } catch (e) {
+        // Non-fatal: a failed property just means no tile.
+      }
+
+      sendResponse(payload);
+    })();
     return true;
   }
 

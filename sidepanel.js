@@ -1217,6 +1217,9 @@ async function init() {
       // Fetch comment counts + thumbnails asynchronously after cards render
       scheduleEnrichment();
 
+      // Per-property tiles (Finance now) — keyed on detected article entities.
+      loadPropertyTiles(metadata.title, metadata.description);
+
       // Shared dedup Set for all subsequent search passes.
       // Includes the current page URL so progressive passes never show
       // "go deeper" links back to the article you're already reading.
@@ -1735,6 +1738,38 @@ function checkSourceMatch(resultSource, resultTitle) {
   }
   if (!pubMatch) return false;
   return titlesSimilar(pageTitle, normalizeTitle(resultTitle || ""));
+}
+
+// --- Property tiles (Phase 1) ---
+// A tier of live Yahoo property data (Finance now; Sports later) shown
+// above Go Deeper when the article contains a detectable, verified entity.
+// Sits between the article card and the results; hidden (:empty) otherwise.
+function ensurePropertyTilesContainer() {
+  let c = document.getElementById("property-tiles");
+  if (c) return c;
+  c = document.createElement("div");
+  c.id = "property-tiles";
+  const card = document.querySelector(".article-info");
+  if (card && card.parentNode) card.insertAdjacentElement("afterend", c);
+  else contentEl.insertBefore(c, contentEl.firstChild);
+  return c;
+}
+
+function loadPropertyTiles(title, description) {
+  const existing = document.getElementById("property-tiles");
+  if (existing) existing.remove(); // fresh per analysis
+  if (!title || typeof renderFinanceTile !== "function") return;
+  chrome.runtime.sendMessage(
+    { action: "fetchPropertyTiles", title, description },
+    (payload) => {
+      if (chrome.runtime.lastError || !payload) return;
+      const fins = Array.isArray(payload.finance) ? payload.finance : [];
+      if (!fins.length) return; // no tiles → leave the container out entirely
+      const c = ensurePropertyTilesContainer();
+      c.innerHTML = "";
+      for (const fin of fins) c.appendChild(renderFinanceTile(fin));
+    }
+  );
 }
 
 function showResults(results, currentSource, pageUrl, isPaywalled, videoResults) {
