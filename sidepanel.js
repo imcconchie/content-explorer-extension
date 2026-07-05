@@ -990,7 +990,18 @@ function extractPageMetadata() {
     }
   }
 
-  return { title, titleCandidates, description: ogDesc || "", url: window.location.href, source, author, isPaywalled, isMetered, sharedUrl, isSocialMedia, isPostBased, isPodcast, isPodcastShow, podcastShowName: podcastShowName || null, podcastGuests, commentCount };
+  // Body excerpt for property-tile entity detection (Finance/Sports). Reuses
+  // the same article-body selector as the paywall isContentVisible() check
+  // above — no new DOM traversal, just one more querySelector + innerText
+  // read on an element we're already locating. Capped so downstream regex
+  // work stays trivial and the runtime.sendMessage payload stays small.
+  let bodyExcerpt = "";
+  try {
+    const articleBody = document.querySelector('article, [role="article"], .article-body, .story-body, main');
+    if (articleBody) bodyExcerpt = (articleBody.innerText || "").slice(0, 2500);
+  } catch {}
+
+  return { title, titleCandidates, description: ogDesc || "", bodyExcerpt, url: window.location.href, source, author, isPaywalled, isMetered, sharedUrl, isSocialMedia, isPostBased, isPodcast, isPodcastShow, podcastShowName: podcastShowName || null, podcastGuests, commentCount };
 }
 
 async function init() {
@@ -1218,7 +1229,7 @@ async function init() {
       scheduleEnrichment();
 
       // Per-property tiles (Finance now) — keyed on detected article entities.
-      loadPropertyTiles(metadata.title, metadata.description);
+      loadPropertyTiles(metadata.title, metadata.description, metadata.bodyExcerpt);
 
       // Shared dedup Set for all subsequent search passes.
       // Includes the current page URL so progressive passes never show
@@ -1755,12 +1766,12 @@ function ensurePropertyTilesContainer() {
   return c;
 }
 
-function loadPropertyTiles(title, description) {
+function loadPropertyTiles(title, description, bodyExcerpt) {
   const existing = document.getElementById("property-tiles");
   if (existing) existing.remove(); // fresh per analysis
   if (!title || typeof renderFinanceTile !== "function") return;
   chrome.runtime.sendMessage(
-    { action: "fetchPropertyTiles", title, description },
+    { action: "fetchPropertyTiles", title, description, bodyExcerpt },
     (payload) => {
       if (chrome.runtime.lastError || !payload) return;
       const fins = Array.isArray(payload.finance) ? payload.finance : [];

@@ -1215,12 +1215,22 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   // Finance now; sports lands in a later commit.
   if (request.action === "fetchPropertyTiles") {
     (async () => {
-      const text = [request.title, request.description].filter(Boolean).join(". ");
+      // Primary text (title + description) — company matches count
+      // unconditionally, as before. Secondary text (body excerpt) — company
+      // matches only count near a finance-context phrase; see
+      // extractFinanceCandidates / WATCH_AND_SHOP.md.
+      const primaryText = [request.title, request.description].filter(Boolean).join(". ");
+      const secondaryText = request.bodyExcerpt || "";
+      // Sports detection stays title+description only for now (unlike
+      // Finance) — team nicknames don't have Amazon-style incidental-mention
+      // noise in body text the way brand names do, but scope this narrowly
+      // until there's a real case to extend it. See WATCH_AND_SHOP.md.
+      const text = primaryText;
       const payload = {};
 
       // --- Finance ---
       try {
-        const candidates = extractFinanceCandidates(text);
+        const candidates = extractFinanceCandidates(primaryText, secondaryText);
         if (candidates.length) {
           const quotes = await ydFinanceQuote(candidates);
           // Only keep tickers that resolved to a real price (verification
