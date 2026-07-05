@@ -18,6 +18,7 @@ const SCOUT_SETTINGS_DEFAULTS = {
   answerFollowUpInline: false,
   theme: "system", // 'light' | 'dark' | 'system'
   scoutDisplay: "scrape", // 'scrape' (native render) | 'frame' (Scout UI in iframe)
+  sportsTrendingDisplay: "list", // 'list' (compact) | 'card' (larger icons)
 };
 const scoutSettings = { ...SCOUT_SETTINGS_DEFAULTS };
 
@@ -80,6 +81,14 @@ function applyScoutSettingsToUi() {
   if (displaySeg && displayIndex >= 0) displaySeg.setAttribute("data-active", String(displayIndex));
   document.querySelectorAll("#scout-display-segmented .segmented-btn").forEach((b) => {
     b.setAttribute("aria-checked", b.dataset.scoutDisplay === display ? "true" : "false");
+  });
+  // Sports trending display segmented control (list | card)
+  const trendingDisplay = scoutSettings.sportsTrendingDisplay || "list";
+  const trendingSeg = document.getElementById("sports-trending-segmented");
+  const trendingIndex = ["list", "card"].indexOf(trendingDisplay);
+  if (trendingSeg && trendingIndex >= 0) trendingSeg.setAttribute("data-active", String(trendingIndex));
+  document.querySelectorAll("#sports-trending-segmented .segmented-btn").forEach((b) => {
+    b.setAttribute("aria-checked", b.dataset.trendingDisplay === trendingDisplay ? "true" : "false");
   });
 }
 function initSettingsDropdown() {
@@ -145,6 +154,20 @@ function initSettingsDropdown() {
       // Re-apply display mode to any open embed live.
       const wrap = document.getElementById("scout-embed-frame-wrap");
       if (wrap) applyScoutEmbedMode(wrap);
+    });
+  });
+  document.querySelectorAll("#sports-trending-segmented .segmented-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      const v = b.dataset.trendingDisplay;
+      if (v !== "list" && v !== "card") return;
+      scoutSettings.sportsTrendingDisplay = v;
+      saveScoutSettings();
+      applyScoutSettingsToUi();
+      // Re-render any existing trending tile live, in the new mode.
+      const existing = document.querySelector(".pt-trending");
+      if (existing && existing.__yeItems && typeof renderSportsTrendingTile === "function") {
+        existing.replaceWith(renderSportsTrendingTile(existing.__yeItems, v));
+      }
     });
   });
 }
@@ -1776,12 +1799,18 @@ function loadPropertyTiles(title, description, bodyExcerpt) {
       if (chrome.runtime.lastError || !payload) return;
       const fins = Array.isArray(payload.finance) ? payload.finance : [];
       const sports = Array.isArray(payload.sports) ? payload.sports : [];
-      if (!fins.length && !sports.length) return; // no tiles → no container
+      const trending = Array.isArray(payload.sportsTrending) ? payload.sportsTrending : [];
+      if (!fins.length && !sports.length && !trending.length) return; // no tiles → no container
       const c = ensurePropertyTilesContainer();
       c.innerHTML = "";
       for (const fin of fins) c.appendChild(renderFinanceTile(fin));
       if (typeof renderSportsTile === "function") {
         for (const g of sports) c.appendChild(renderSportsTile(g));
+      }
+      // "Trending in Sports" deliberately renders alongside a team score
+      // card, not instead of it — see the always-show decision in chat.
+      if (trending.length && typeof renderSportsTrendingTile === "function") {
+        c.appendChild(renderSportsTrendingTile(trending, scoutSettings.sportsTrendingDisplay));
       }
     }
   );

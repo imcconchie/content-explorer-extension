@@ -1252,11 +1252,28 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       }
 
       // --- Sports ---
+      let sportsRelevant = false;
       try {
         const teamIds = extractSportsCandidates(text);
         if (teamIds.length) {
+          sportsRelevant = true;
           const games = await ydSportsGames(teamIds);
           if (games.length) payload.sports = games.slice(0, 2);
+        }
+      } catch (e) {
+        // Non-fatal.
+      }
+
+      // --- Sports trending (cross-sport feed) ---
+      // Shows whenever the article is sports-relevant (team OR league
+      // detected), independent of whether a team score-card tile also
+      // rendered above — deliberately allowed to appear alongside it.
+      try {
+        const leagues = extractSportsLeagues(text);
+        if (leagues.length) sportsRelevant = true;
+        if (sportsRelevant) {
+          const trending = await ydSportsTrending();
+          if (trending.length) payload.sportsTrending = trending.slice(0, 5);
         }
       } catch (e) {
         // Non-fatal.
