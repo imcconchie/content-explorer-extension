@@ -297,7 +297,10 @@
     .pt-sports-status.pt-live { color: #d5000b; }
     .pt-sports-teams { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
     .pt-sports-team { display: flex; align-items: center; gap: 8px; }
-    .pt-sports-logo { width: 22px; height: 22px; object-fit: contain; flex-shrink: 0; }
+    /* White chip behind logos: the harvested team logos are white-background
+       (_wbg) variants, so a white rounded chip makes them read cleanly in
+       dark mode (and transparent game logos sit fine on white too). */
+    .pt-sports-logo { width: 22px; height: 22px; object-fit: contain; flex-shrink: 0; background: #fff; border-radius: 5px; padding: 2px; box-sizing: border-box; }
     .pt-sports-team-name { flex: 1; display: flex; align-items: baseline; gap: 6px; min-width: 0; }
     .pt-sports-team-city { font-size: 13px; color: var(--color-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .pt-sports-team.pt-focus .pt-sports-team-city { font-weight: 700; }
