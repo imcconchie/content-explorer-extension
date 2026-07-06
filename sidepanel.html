@@ -305,9 +305,16 @@
     .pt-sports-score { font-size: 16px; font-weight: 700; color: var(--color-text-primary); flex-shrink: 0; }
     .pt-sports-teaser { font-size: 12.5px; line-height: 1.35; color: var(--color-text-secondary); margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--color-border); }
 
+    /* League badge icon shown next to the "NFL"/"NBA"/etc. text label in
+       tile headers. Small (3-6KB) real assets; null for leagues with no
+       known small icon fall back to text-only (see YE_LEAGUE_LOGOS). */
+    .pt-league-icon { width: 16px; height: 16px; object-fit: contain; flex-shrink: 0; }
+
     /* Offseason fallback: team detected but no live game — headline links
        instead of a score card. */
-    .pt-sports-content-team { font-size: 14px; font-weight: 700; color: var(--color-text-primary); margin-top: 8px; }
+    .pt-sports-content-team-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+    .pt-sports-content-team-row .pt-sports-logo { width: 28px; height: 28px; object-fit: contain; flex-shrink: 0; }
+    .pt-sports-content-team { font-size: 14px; font-weight: 700; color: var(--color-text-primary); }
     .pt-sports-content-items { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
     .pt-sports-content-item {
       font-size: 13px; line-height: 1.35;
