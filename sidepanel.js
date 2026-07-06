@@ -163,10 +163,13 @@ function initSettingsDropdown() {
       scoutSettings.sportsTrendingDisplay = v;
       saveScoutSettings();
       applyScoutSettingsToUi();
-      // Re-render any existing trending tile live, in the new mode.
-      const existing = document.querySelector(".pt-trending");
-      if (existing && existing.__yeItems && typeof renderSportsTrendingTile === "function") {
-        existing.replaceWith(renderSportsTrendingTile(existing.__yeItems, v));
+      // Re-render an open trending accordion's body live, in the new mode,
+      // preserving its expanded/collapsed state.
+      const acc = document.querySelector(".pt-trending-accordion");
+      if (acc && acc.__yeItems && typeof ytBuildTrendingItems === "function") {
+        acc.__yeMode = v;
+        const body = acc.querySelector(".pt-trending-body");
+        if (body) { body.innerHTML = ""; body.appendChild(ytBuildTrendingItems(acc.__yeItems, v)); }
       }
     });
   });
@@ -1832,13 +1835,24 @@ function loadPropertyTiles(title, description, bodyExcerpt) {
       const c = ensurePropertyTilesContainer();
       c.innerHTML = "";
       for (const fin of fins) c.appendChild(renderFinanceTile(fin));
+      let lastSportsTile = null;
       if (typeof renderSportsTile === "function") {
-        for (const g of sports) c.appendChild(renderSportsTile(g));
+        for (const g of sports) { lastSportsTile = renderSportsTile(g); c.appendChild(lastSportsTile); }
       }
-      // "Trending in Sports" deliberately renders alongside a team score
-      // card, not instead of it — see the always-show decision in chat.
-      if (trending.length && typeof renderSportsTrendingTile === "function") {
-        c.appendChild(renderSportsTrendingTile(trending, scoutSettings.sportsTrendingDisplay));
+      // "Trending in Sports" is folded INTO the sports card as a collapsible
+      // accordion. If there's a sports tile, nest it inside so it reads as
+      // part of the same card; otherwise (league-only article, no team tile)
+      // give it its own minimal sports card wrapper.
+      if (trending.length && typeof renderSportsTrendingAccordion === "function") {
+        const acc = renderSportsTrendingAccordion(trending, scoutSettings.sportsTrendingDisplay);
+        if (lastSportsTile) {
+          lastSportsTile.appendChild(acc);
+        } else {
+          const wrap = document.createElement("div");
+          wrap.className = "pt-tile pt-sports pt-trending-standalone";
+          wrap.appendChild(acc);
+          c.appendChild(wrap);
+        }
       }
     }
   );
