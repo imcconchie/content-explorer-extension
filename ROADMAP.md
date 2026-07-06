@@ -62,6 +62,9 @@ Post-v1 candidates to revisit if the extension gets traction:
 Phase 1 property tiles — styling + News NCP deferred:
 - **Finance + Sports tile visual polish.** Functional as of v0.1.14 but the styling needs a cleanup pass in a future rev (spacing, typography, dark-mode balance, news-item treatment). Data layer + structure are settled; this is purely visual.
 
+Phase 1 property tiles — offseason team detection, RESOLVED (v0.1.20):
+- **A correctly-detected team with no live game now shows a "Latest on \<Team\>" content tile instead of nothing.** Found via a real report: heavy.com's Lakers/Luka Doncic trade-rumor article detected "Lakers" correctly, but the `pills` call returned zero GAME pills (NBA offseason) — the tile silently dropped. The SAME `pills` response also returns ARTICLE/VIDEO content pills tagged with the team's `SourceEntityId` (real Yahoo Sports headlines/videos with a relevance `Score`), which we were discarding entirely. `ydSportsGames` now falls back to the top 3 by score when no game pill exists. This is a genuinely different case from the league-only gap below — here a team WAS detected, it just has no current game.
+
 Phase 1 property tiles — "Where to Watch" + shopping/affiliate (research only, see `WATCH_AND_SHOP.md`):
 - **Yahoo's "What to Watch" homepage widget is powered by JustWatch** (third-party streaming-availability aggregator; Yahoo is a licensed content partner via JustWatch's "Content Partner Export API"), not a reusable first-party Yahoo API. Replicating a "where to watch this game/show/movie" card requires either an internal ask (does Yahoo expose a partner-facing Knowledge Graph movie/TV lookup?) or a new commercial JustWatch integration — both out of scope until answered.
 - **Yahoo Shopping's affiliate-redirect mechanism is real** (`shopping.yahoo.com/rdlw?merchantId=...&signature=...`, confirmed live wrapping a Ticketmaster link) but merchant-credential-gated — not constructible without partner access.
