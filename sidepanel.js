@@ -1015,13 +1015,41 @@ function extractPageMetadata() {
 
   // Body excerpt for property-tile entity detection (Finance/Sports). Reuses
   // the same article-body selector as the paywall isContentVisible() check
-  // above — no new DOM traversal, just one more querySelector + innerText
-  // read on an element we're already locating. Capped so downstream regex
-  // work stays trivial and the runtime.sendMessage payload stays small.
+  // above — no new DOM traversal, just one more querySelector on an element
+  // we're already locating. Capped so downstream regex work stays trivial
+  // and the runtime.sendMessage payload stays small.
+  //
+  // Deliberately collects text from semantic prose elements (p/li/blockquote/
+  // headings) rather than a flat articleBody.innerText read. Real editorial
+  // copy is almost always in these tags; in-article ad units (AdThrive,
+  // Taboola, native ad widgets, etc.) render their "Sponsored by <brand>" /
+  // "Learn More" labels in div/span/button markup that this naturally
+  // excludes. A found-a-real-ad case: an "SPONSORED BY ADOBE" native ad
+  // block got read as body text and matched Adobe's ticker — "sponsor" is
+  // deliberately in YE_FINANCE_CONTEXT_PHRASES for genuine sponsorship
+  // reporting, so the ad's own boilerplate satisfied that gate. Filtering
+  // at the source (which DOM nodes we read) is more robust than trying to
+  // make the context-phrase list smart enough to tell real coverage of a
+  // sponsorship apart from an ad unit that says the word "sponsored".
+  const YE_AD_BLOCK_RE = /\b(sponsored\s*(content|by)|advertisement|promoted\s*content|paid\s*content|adchoices)\b/i;
+  const YE_AD_CONTAINER_SELECTOR = '[aria-label*="advertisement" i], [aria-label*="sponsored" i], [class*="sponsor" i], [class*="advert" i], [class*="promoted" i], [id*="taboola" i], [id*="outbrain" i], [id*="div-gpt-ad"]';
   let bodyExcerpt = "";
   try {
     const articleBody = document.querySelector('article, [role="article"], .article-body, .story-body, main');
-    if (articleBody) bodyExcerpt = (articleBody.innerText || "").slice(0, 2500);
+    if (articleBody) {
+      const blocks = articleBody.querySelectorAll('p, li, blockquote, h2, h3, h4');
+      const kept = [];
+      let total = 0;
+      for (const block of blocks) {
+        const t = (block.innerText || "").trim();
+        if (!t || YE_AD_BLOCK_RE.test(t)) continue;
+        if (block.closest(YE_AD_CONTAINER_SELECTOR)) continue;
+        kept.push(t);
+        total += t.length;
+        if (total >= 2500) break;
+      }
+      bodyExcerpt = kept.join(" ").slice(0, 2500);
+    }
   } catch {}
 
   return { title, titleCandidates, description: ogDesc || "", bodyExcerpt, url: window.location.href, source, author, isPaywalled, isMetered, sharedUrl, isSocialMedia, isPostBased, isPodcast, isPodcastShow, podcastShowName: podcastShowName || null, podcastGuests, commentCount };
