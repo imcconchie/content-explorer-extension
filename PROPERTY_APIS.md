@@ -49,6 +49,15 @@ Also available (secondary): graphite `mrest/leagueNewsList` (→ news-list uuid)
 - **Entity detection drives which tiles show.** Finance → detected ticker(s); Sports → detected league/team; both gated so tiles only appear when relevant (no empty Finance tile on a politics article). Client-side heuristics only (regex tickers, team dictionary), no LLM.
 - **Crumb/session caching:** cache the crumb in the service worker (~50 min TTL, per Lens) so we bootstrap once, not per request.
 
+## Team + league logo assets (2026-07 addition)
+
+- **Team logo — reliable, dynamic, works for any team:** `https://sports.yahoo.com/assets/og/team/<league>/<teamId>/` (e.g. `.../nba/nba.t.13/`) resolves to a real PNG (Yahoo's own team share-card image, ~1200×630, several hundred KB) for any valid team id across NFL/NBA/MLB/NHL. Verified live across all 4 leagues. No harvesting or hardcoding needed — construct at request time from `teamId`. This is notably heavier than a purpose-built icon; no smaller equivalent could be found. **Do not** try to bulk-scrape smaller `500x500`/`70x70` team logos from standings/team-index pages — this was attempted and returned the WRONG team's logo for most requests (a rotating promo/featured-team widget elsewhere on those pages was matched instead of the actual team), which is a worse failure mode than a large-but-correct image.
+- **League badge — no systematic pattern; 3 of 4 hardcoded:** every league's small icon lives at a completely different, unrelated CDN path with no shared naming convention (confirmed by testing several guessable patterns per league). Found via ad-hoc discovery (trending feed items, hub page assets):
+  - NFL: `https://s.yimg.com/cv/apiv2/ybar/icons/logo_nfl@3x.png`
+  - NBA: `https://s.yimg.com/cv/apiv2/sports/icons/image-nba-png_1679078955570.png`
+  - MLB: `https://s.yimg.com/cv/apiv2/default/20230830/70x70/MLB.png`
+  - NHL: none found — text-only label remains for this league.
+
 ## Files to build (Phase 1)
 
 - `lib/yahoo-direct.js` — `getFinanceCrumb()` (cached), `financeQuote(symbols)`, `financeNewsSearch(query)`, `sportsLeagueNews(leagueId)`, `sportsGameSummary(gameId)`.
