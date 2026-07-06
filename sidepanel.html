@@ -305,6 +305,16 @@
     .pt-sports-score { font-size: 16px; font-weight: 700; color: var(--color-text-primary); flex-shrink: 0; }
     .pt-sports-teaser { font-size: 12.5px; line-height: 1.35; color: var(--color-text-secondary); margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--color-border); }
 
+    /* Offseason fallback: team detected but no live game — headline links
+       instead of a score card. */
+    .pt-sports-content-team { font-size: 14px; font-weight: 700; color: var(--color-text-primary); margin-top: 8px; }
+    .pt-sports-content-items { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+    .pt-sports-content-item {
+      font-size: 13px; line-height: 1.35;
+      color: var(--color-text-primary); text-decoration: none;
+    }
+    .pt-sports-content-item:hover { color: var(--pt-accent, var(--color-accent)); text-decoration: underline; }
+
     /* Trending in Sports — general cross-sport feed, shown independent of
        team score cards. Two display modes toggled in settings. */
     .pt-trending { --pt-accent: #7d2eff; }
