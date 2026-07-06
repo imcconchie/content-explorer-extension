@@ -3195,7 +3195,15 @@ function runScoutEmbed(query, displayQuery) {
     }
   }, 9000);
 
-  wrap.querySelector(".scout-embed-frame-close").addEventListener("click", () => wrap.remove());
+  wrap.querySelector(".scout-embed-frame-close").addEventListener("click", () => {
+    hideLinkPreview(true);
+    wrap.remove();
+    // Restore the "Ask Scout" prompt bar — without this, closing the embed
+    // left no way to re-open it for the current article.
+    if (currentCleanTitle || currentUrl) {
+      showScoutTopBar(currentCleanTitle || "", currentUrl);
+    }
+  });
   wrap.querySelector(".scout-embed-frame-open").addEventListener("click", () => {
     chrome.tabs.create({ url: chatUrl });
   });
