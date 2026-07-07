@@ -1268,12 +1268,26 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       // Shows whenever the article is sports-relevant (team OR league
       // detected), independent of whether a team score-card tile also
       // rendered above — deliberately allowed to appear alongside it.
+      let leagues = [];
       try {
-        const leagues = extractSportsLeagues(text);
+        leagues = extractSportsLeagues(text);
         if (leagues.length) sportsRelevant = true;
         if (sportsRelevant) {
           const trending = await ydSportsTrending();
           if (trending.length) payload.sportsTrending = trending.slice(0, 5);
+        }
+      } catch (e) {
+        // Non-fatal.
+      }
+
+      // --- Sports standings (league-only fallback) ---
+      // Only when the article is league-relevant but no team-specific tile
+      // rendered above — a team score/content card already carries more
+      // targeted info than a whole-league standings board.
+      try {
+        if (leagues.length && !(payload.sports && payload.sports.length)) {
+          const standings = await ydSportsStandings(leagues[0]);
+          if (standings) payload.sportsStandings = standings;
         }
       } catch (e) {
         // Non-fatal.

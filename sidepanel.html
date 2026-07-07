@@ -328,6 +328,17 @@
     }
     .pt-sports-content-item:hover { color: var(--pt-accent, var(--color-accent)); text-decoration: underline; }
 
+    /* League-only fallback: division-leaders snapshot when no team tile
+       exists. Header row reuses .pt-sports-content-head; list below is its
+       own compact row style (no score column, since these aren't games). */
+    .pt-standings-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .pt-standings-row { display: flex; align-items: center; gap: 8px; }
+    .pt-standings-logo { width: 20px; height: 20px; object-fit: contain; flex-shrink: 0; background: #fff; border-radius: 5px; padding: 2px; box-sizing: border-box; }
+    .pt-standings-name { flex: 1; display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+    .pt-standings-team { font-size: 13px; color: var(--color-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pt-standings-group { font-size: 11px; color: var(--color-text-secondary); flex-shrink: 0; }
+    .pt-standings-record { font-size: 12px; font-weight: 600; color: var(--color-text-secondary); flex-shrink: 0; }
+
     /* Trending in Sports — a collapsible accordion folded INTO a sports card
        (or its own minimal card when there's no team tile). Reuses the shared
        .accordion styles; overrides below make it sit flush inside the tile:

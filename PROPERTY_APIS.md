@@ -49,6 +49,20 @@ Also available (secondary): graphite `mrest/leagueNewsList` (→ news-list uuid)
 - **Entity detection drives which tiles show.** Finance → detected ticker(s); Sports → detected league/team; both gated so tiles only appear when relevant (no empty Finance tile on a politics article). Client-side heuristics only (regex tickers, team dictionary), no LLM.
 - **Crumb/session caching:** cache the crumb in the service worker (~50 min TTL, per Lens) so we bootstrap once, not per request.
 
+## Sports standings — league-only fallback (2026-07 addition, sourced from Homepage 3.1.4)
+
+Reading Homepage 3.1.4's actual `components/back/sports/*.js` (not just its assets) surfaced an endpoint Lens never used and our own recon hadn't found:
+
+`GET https://api-secure.sports.yahoo.com/v1/editorial/league/{league};enable_structure=1;out=seasons;season=standings/teams;season=;division=;top_division_only=;conf_id=;out=images:only_type=image.type.team_logo_sportacular_white_bg,standings/stat_categories;alias=full_standings;season=;season_period=/stat_types/stats?lang=en-US&region=US&tz=America%2FLos_Angeles&ysp_grand_slam=1&ysp_redesign=1&format=json&ssl=true&ysp_new_tab=1`
+
+- `{league}` = lowercase `nfl`/`nba`/`mlb`/`nhl`. **Verified live, no auth, no crumb, no origin gating** (plain curl succeeds).
+- Returns `league.teams["0"][]`, each `{team: {team_id, full_name, display_name, abbr, images, team_standing: {group_name, group_position, team_record: {wins, losses}, ...}}}`. `team_id` matches our own `<league>.t.<n>` scheme exactly (`nba.t.2`, `mlb.t.30`, ...), so `ydTeamLogoUrl()` slots in directly for the higher-quality static logo instead of the API's own 70x70 image.
+- **This is the whole-league counterpart to the `pills` offseason gap.** `pills` goes empty per-TEAM once there's no live/recent game; this endpoint stays populated for the whole LEAGUE whenever its season is actually underway — verified live for MLB (mid-July, real in-progress records like Dodgers 60-32). It does **not** solve the deep pre-season case: every team reports `group_position: false` before any games are played (verified live for NBA in July) — `ydSportsStandings()` treats that as "no data" and returns `null` rather than showing an all-zero board.
+- Division leaders = teams where `team_standing.group_position === "1"` (string, not number). One row per division (NBA/MLB: 6, NFL: 8, NHL: 4).
+- Used by `ydSportsStandings(league)` in `lib/yahoo-direct.js`, rendered by `renderSportsStandingsTile()` — fills the "league-only article, no specific team" gap logged in ROADMAP.md.
+
+Also found in the same source but not adopted: `SPORTS_TRENDING_GAME_IDS_API` (`api-secure.sports.yahoo.com/v1/editorial/s/trending_game_ids`) — per-league-filterable live/other game ids, a plausible upgrade over our current cross-sport-only static trending feed (candidate for a later revision). `partner-query.finance.yahoo.com` — confirmed cookie-gated (401 "Invalid Cookie") the same way `query2.finance.yahoo.com` is; no clear win over what we already ship, not pursued.
+
 ## Team + league logo assets (2026-07 addition)
 
 - **Team logo — small, correct, static (SHIPPED):** all 124 team logos live in `YE_TEAM_LOGOS` (lib/sports-teams.js), harvested once from the **Yahoo Search knowledge card**. The reliable source: `GET https://search.yahoo.com/search?p=<City Nick>` returns a knowledge-card header logo (`<img class="…logo…" src="https://s.yimg.com/cv/apiv2/default/.../500px|500x500/<slug>.png">`). The search *query* entity-resolves to the exact team, so it's correct even for same-city teams (Lakers vs Clippers, Yankees vs Mets, Giants vs Jets — all verified distinct). These are ~500px white-background (`_wbg`) PNGs → render on a white chip. `ydTeamLogoUrl(teamId)` returns the static map entry, falling back to the OG share-card below only for a team absent from the map. To refresh after a rebrand: re-search "<City> <Nick>", grab the `img.logo` asset.

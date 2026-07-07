@@ -1831,7 +1831,8 @@ function loadPropertyTiles(title, description, bodyExcerpt) {
       const fins = Array.isArray(payload.finance) ? payload.finance : [];
       const sports = Array.isArray(payload.sports) ? payload.sports : [];
       const trending = Array.isArray(payload.sportsTrending) ? payload.sportsTrending : [];
-      if (!fins.length && !sports.length && !trending.length) return; // no tiles → no container
+      const standings = payload.sportsStandings || null;
+      if (!fins.length && !sports.length && !trending.length && !standings) return; // no tiles → no container
       const c = ensurePropertyTilesContainer();
       c.innerHTML = "";
       for (const fin of fins) c.appendChild(renderFinanceTile(fin));
@@ -1839,10 +1840,17 @@ function loadPropertyTiles(title, description, bodyExcerpt) {
       if (typeof renderSportsTile === "function") {
         for (const g of sports) { lastSportsTile = renderSportsTile(g); c.appendChild(lastSportsTile); }
       }
+      // League-only fallback: no team tile above, but the league is clearly
+      // relevant — a division-leaders snapshot instead of nothing. Becomes
+      // the trending-accordion host below, same as a team tile would.
+      if (!lastSportsTile && standings && typeof renderSportsStandingsTile === "function") {
+        lastSportsTile = renderSportsStandingsTile(standings);
+        c.appendChild(lastSportsTile);
+      }
       // "Trending in Sports" is folded INTO the sports card as a collapsible
-      // accordion. If there's a sports tile, nest it inside so it reads as
-      // part of the same card; otherwise (league-only article, no team tile)
-      // give it its own minimal sports card wrapper.
+      // accordion. If there's a sports/standings tile, nest it inside so it
+      // reads as part of the same card; otherwise give it its own minimal
+      // sports card wrapper.
       if (trending.length && typeof renderSportsTrendingAccordion === "function") {
         const acc = renderSportsTrendingAccordion(trending, scoutSettings.sportsTrendingDisplay);
         if (lastSportsTile) {
