@@ -59,7 +59,7 @@ Reading Homepage 3.1.4's actual `components/back/sports/*.js` (not just its asse
 - Returns `league.teams["0"][]`, each `{team: {team_id, full_name, display_name, abbr, images, team_standing: {group_name, group_position, team_record: {wins, losses}, ...}}}`. `team_id` matches our own `<league>.t.<n>` scheme exactly (`nba.t.2`, `mlb.t.30`, ...), so `ydTeamLogoUrl()` slots in directly for the higher-quality static logo instead of the API's own 70x70 image.
 - **This is the whole-league counterpart to the `pills` offseason gap.** `pills` goes empty per-TEAM once there's no live/recent game; this endpoint stays populated for the whole LEAGUE whenever its season is actually underway — verified live for MLB (mid-July, real in-progress records like Dodgers 60-32). It does **not** solve the deep pre-season case: every team reports `group_position: false` before any games are played (verified live for NBA in July) — `ydSportsStandings()` treats that as "no data" and returns `null` rather than showing an all-zero board.
 - Division leaders = teams where `team_standing.group_position === "1"` (string, not number). One row per division (NBA/MLB: 6, NFL: 8, NHL: 4).
-- Used by `ydSportsStandings(league)` in `lib/yahoo-direct.js`, rendered by `renderSportsStandingsTile()` — fills the "league-only article, no specific team" gap logged in ROADMAP.md.
+- Used by `ydSportsStandings(league)` in `lib/yahoo-direct.js`, rendered by the League tab of `renderSportsLeagueGamesContent()` (v0.1.27) — fills the "league-only article, no specific team" gap logged in ROADMAP.md.
 
 `partner-query.finance.yahoo.com` — confirmed cookie-gated (401 "Invalid Cookie") the same way `query2.finance.yahoo.com` is; no clear win over what we already ship, not pursued.
 
@@ -72,7 +72,7 @@ Resolving a game id into an actual score requires a second call: `SPORTS_SCOREBO
 - `status_type` is the stable field to bucket on (`status.type.in_progress` / `status.type.final` / `status.type.pregame`) — the human `status_description` varies by sport/context (MLB showed "Live", not Homepage's hardcoded "In progress" constant).
 - `away_team_id`/`home_team_id` match our own `<league>.t.<n>` scheme, so `ydTeamLogoUrl()` slots in directly.
 - `navigation_links.match_page.url` is relative; prefix with `https://sports.yahoo.com`.
-- Used by `ydSportsTrendingGames(league)` in `lib/yahoo-direct.js`, rendered by `ytBuildTrendingGames()`. The Trending in Sports accordion now combines this with the existing headline feed under a user-facing "Trending content" setting: **Both** (games + headlines together) or **Games only** (headlines shown only as a fallback when the detected league has no live/trending game right now). This replaced the old List/Cards display-density toggle, which is now removed.
+- Used by `ydSportsTrendingGames(league)` in `lib/yahoo-direct.js`, rendered by the Games tab of `renderSportsLeagueGamesContent()` (`lib/tile-components.js`) — a compact League/Games tab switcher shared with the standings data above, replacing an earlier (v0.1.26) design that combined games into the Trending in Sports accordion behind a settings toggle. Games are grouped under a "Today"/"Tomorrow"/date heading derived from `start_time` (see `ytFmtGameDateHeading` — this field is a different, natively Date-parseable string format from the one `ytFmtGameTime` handles elsewhere in the codebase, don't reuse that helper here). Trending in Sports itself reverted to headline-only.
 
 ## Team + league logo assets (2026-07 addition)
 

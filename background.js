@@ -1265,39 +1265,31 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         // Non-fatal.
       }
 
-      // --- Sports trending (headlines + per-league live games) ---
+      // --- League-wide context: standings + trending games + headlines ---
       // Shows whenever the article is sports-relevant (team OR league
       // detected), independent of whether a team score-card tile also
-      // rendered above — deliberately allowed to appear alongside it.
-      // Games are scoped to the primary detected league (the first
-      // detected team's league, else the first detected league keyword);
-      // headlines stay cross-sport since that's the only shape Yahoo's
-      // editorial trending feed offers. See PROPERTY_APIS.md.
+      // rendered above — a specific team's own game and "what's the
+      // division/league up to right now" are genuinely different
+      // questions, so both can appear together. Standings + games are
+      // scoped to the primary detected league (the first detected team's
+      // league, else the first detected league keyword); headlines stay
+      // cross-sport since that's the only shape Yahoo's editorial trending
+      // feed offers. See PROPERTY_APIS.md.
       let leagues = [];
       try {
         leagues = extractSportsLeagues(text);
         if (leagues.length) sportsRelevant = true;
         if (sportsRelevant) {
           const primaryLeague = teamIds.length ? (teamIds[0].split(".")[0] || "") : (leagues[0] || "").toLowerCase();
-          const [trending, trendingGames] = await Promise.all([
+          const [trending, trendingGames, standings] = await Promise.all([
             ydSportsTrending(),
             primaryLeague ? ydSportsTrendingGames(primaryLeague) : Promise.resolve([]),
+            primaryLeague ? ydSportsStandings(primaryLeague) : Promise.resolve(null),
           ]);
           if (trending.length) payload.sportsTrending = trending.slice(0, 5);
           if (trendingGames.length) payload.sportsTrendingGames = trendingGames;
-        }
-      } catch (e) {
-        // Non-fatal.
-      }
-
-      // --- Sports standings (league-only fallback) ---
-      // Only when the article is league-relevant but no team-specific tile
-      // rendered above — a team score/content card already carries more
-      // targeted info than a whole-league standings board.
-      try {
-        if (leagues.length && !(payload.sports && payload.sports.length)) {
-          const standings = await ydSportsStandings(leagues[0]);
           if (standings) payload.sportsStandings = standings;
+          if (primaryLeague) payload.sportsLeague = primaryLeague.toUpperCase();
         }
       } catch (e) {
         // Non-fatal.

@@ -18,7 +18,6 @@ const SCOUT_SETTINGS_DEFAULTS = {
   answerFollowUpInline: false,
   theme: "system", // 'light' | 'dark' | 'system'
   scoutDisplay: "scrape", // 'scrape' (native render) | 'frame' (Scout UI in iframe)
-  sportsTrendingMode: "games+headlines", // 'games+headlines' | 'games-only' (headline fallback when no live game)
 };
 const scoutSettings = { ...SCOUT_SETTINGS_DEFAULTS };
 
@@ -81,14 +80,6 @@ function applyScoutSettingsToUi() {
   if (displaySeg && displayIndex >= 0) displaySeg.setAttribute("data-active", String(displayIndex));
   document.querySelectorAll("#scout-display-segmented .segmented-btn").forEach((b) => {
     b.setAttribute("aria-checked", b.dataset.scoutDisplay === display ? "true" : "false");
-  });
-  // Sports trending content-mode segmented control (games+headlines | games-only)
-  const trendingMode = scoutSettings.sportsTrendingMode || "games+headlines";
-  const trendingSeg = document.getElementById("sports-trending-segmented");
-  const trendingIndex = ["games+headlines", "games-only"].indexOf(trendingMode);
-  if (trendingSeg && trendingIndex >= 0) trendingSeg.setAttribute("data-active", String(trendingIndex));
-  document.querySelectorAll("#sports-trending-segmented .segmented-btn").forEach((b) => {
-    b.setAttribute("aria-checked", b.dataset.trendingMode === trendingMode ? "true" : "false");
   });
 }
 function initSettingsDropdown() {
@@ -154,23 +145,6 @@ function initSettingsDropdown() {
       // Re-apply display mode to any open embed live.
       const wrap = document.getElementById("scout-embed-frame-wrap");
       if (wrap) applyScoutEmbedMode(wrap);
-    });
-  });
-  document.querySelectorAll("#sports-trending-segmented .segmented-btn").forEach((b) => {
-    b.addEventListener("click", () => {
-      const v = b.dataset.trendingMode;
-      if (v !== "games+headlines" && v !== "games-only") return;
-      scoutSettings.sportsTrendingMode = v;
-      saveScoutSettings();
-      applyScoutSettingsToUi();
-      // Re-render an open trending accordion's body live, in the new mode,
-      // preserving its expanded/collapsed state.
-      const acc = document.querySelector(".pt-trending-accordion");
-      if (acc && typeof ytBuildTrendingBody === "function") {
-        acc.__yeMode = v;
-        const body = acc.querySelector(".pt-trending-body");
-        if (body) { body.innerHTML = ""; body.appendChild(ytBuildTrendingBody(acc.__yeHeadlines, acc.__yeGames, v)); }
-      }
     });
   });
 }
@@ -1833,7 +1807,9 @@ function loadPropertyTiles(title, description, bodyExcerpt) {
       const trending = Array.isArray(payload.sportsTrending) ? payload.sportsTrending : [];
       const trendingGames = Array.isArray(payload.sportsTrendingGames) ? payload.sportsTrendingGames : [];
       const standings = payload.sportsStandings || null;
-      if (!fins.length && !sports.length && !trending.length && !trendingGames.length && !standings) return; // no tiles → no container
+      const league = payload.sportsLeague || "";
+      const hasLeagueContent = !!(standings || trendingGames.length);
+      if (!fins.length && !sports.length && !trending.length && !hasLeagueContent) return; // no tiles → no container
       const c = ensurePropertyTilesContainer();
       c.innerHTML = "";
       for (const fin of fins) c.appendChild(renderFinanceTile(fin));
@@ -1841,19 +1817,31 @@ function loadPropertyTiles(title, description, bodyExcerpt) {
       if (typeof renderSportsTile === "function") {
         for (const g of sports) { lastSportsTile = renderSportsTile(g); c.appendChild(lastSportsTile); }
       }
-      // League-only fallback: no team tile above, but the league is clearly
-      // relevant — a division-leaders snapshot instead of nothing. Becomes
-      // the trending-accordion host below, same as a team tile would.
-      if (!lastSportsTile && standings && typeof renderSportsStandingsTile === "function") {
-        lastSportsTile = renderSportsStandingsTile(standings);
-        c.appendChild(lastSportsTile);
+      // League/Games tab widget: standings + live/trending games for the
+      // detected league. Nested inside the team tile when one exists (a
+      // team's own game and the wider league context are both useful
+      // together); otherwise it becomes the card itself (league-only
+      // article, no specific team resolved).
+      if (hasLeagueContent && typeof renderSportsLeagueGamesContent === "function") {
+        const content = renderSportsLeagueGamesContent(league, standings, trendingGames);
+        if (lastSportsTile) {
+          content.classList.add("pt-league-games-nested");
+          lastSportsTile.appendChild(content);
+        } else {
+          const wrap = document.createElement("div");
+          wrap.className = "pt-tile pt-sports pt-league-games-standalone";
+          wrap.appendChild(content);
+          c.appendChild(wrap);
+          lastSportsTile = wrap;
+        }
       }
-      // "Trending in Sports" is folded INTO the sports card as a collapsible
-      // accordion. If there's a sports/standings tile, nest it inside so it
+      // "Trending in Sports" (headlines only now — live games live in the
+      // widget above) is folded INTO the sports card as a collapsible,
+      // full-width accordion. If there's a host tile, nest it inside so it
       // reads as part of the same card; otherwise give it its own minimal
       // sports card wrapper.
-      if ((trending.length || trendingGames.length) && typeof renderSportsTrendingAccordion === "function") {
-        const acc = renderSportsTrendingAccordion(trending, trendingGames, scoutSettings.sportsTrendingMode);
+      if (trending.length && typeof renderSportsTrendingAccordion === "function") {
+        const acc = renderSportsTrendingAccordion(trending);
         if (lastSportsTile) {
           lastSportsTile.appendChild(acc);
         } else {

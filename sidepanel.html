@@ -328,10 +328,40 @@
     }
     .pt-sports-content-item:hover { color: var(--pt-accent, var(--color-accent)); text-decoration: underline; }
 
-    /* League-only fallback: division-leaders snapshot when no team tile
-       exists. Header row reuses .pt-sports-content-head; list below is its
-       own compact row style (no score column, since these aren't games). */
-    .pt-standings-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    /* League/Games tab widget: standings + live/trending games for the
+       detected league, in one compact tabbed surface. Nested inside a team
+       tile when one exists, or its own card (.pt-league-games-standalone)
+       when the article is league-only. */
+    .pt-league-games-head { display: flex; align-items: center; gap: 10px; }
+    .pt-league-games-head .pt-league-icon { width: 20px; height: 20px; }
+    .pt-league-tabs { display: flex; gap: 2px; background: var(--color-bg-muted); border-radius: 8px; padding: 2px; flex: 1; max-width: 200px; }
+    .pt-league-tab-btn {
+      flex: 1; font-family: inherit; font-size: 12px; font-weight: 600;
+      padding: 5px 0; border: none; border-radius: 6px; background: transparent;
+      color: var(--color-text-secondary); cursor: pointer;
+      transition: color 0.24s cubic-bezier(0.2, 0, 0, 1), background 0.24s cubic-bezier(0.2, 0, 0, 1);
+    }
+    .pt-league-tab-btn:hover { color: var(--color-text-primary); }
+    .pt-league-tab-btn[aria-selected="true"] {
+      background: var(--color-segmented-active-bg);
+      box-shadow: var(--shadow-segmented-active);
+      color: var(--pt-accent, var(--color-accent));
+    }
+    .pt-league-panel { margin-top: 12px; }
+    .pt-league-panel-empty { font-size: 13px; color: var(--color-text-secondary); }
+    .pt-league-panel-date {
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px;
+      color: var(--color-text-secondary); margin: 12px 0 6px;
+    }
+    .pt-league-panel-date:first-child { margin-top: 0; }
+    /* Divider when nested below a team's own score card (a specific game vs.
+       the wider league context are both useful, stacked in one card). */
+    .pt-league-games-nested { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--color-border); }
+
+    /* League tab: division leaders. Header row reuses .pt-sports-content-head
+       elsewhere; list below is its own compact row style (no score column,
+       since these aren't games). */
+    .pt-standings-list { display: flex; flex-direction: column; gap: 8px; }
     .pt-standings-row { display: flex; align-items: center; gap: 8px; }
     .pt-standings-logo { width: 20px; height: 20px; object-fit: contain; flex-shrink: 0; background: #fff; border-radius: 5px; padding: 2px; box-sizing: border-box; }
     .pt-standings-name { flex: 1; display: flex; align-items: baseline; gap: 6px; min-width: 0; }
@@ -339,62 +369,10 @@
     .pt-standings-group { font-size: 11px; color: var(--color-text-secondary); flex-shrink: 0; }
     .pt-standings-record { font-size: 12px; font-weight: 600; color: var(--color-text-secondary); flex-shrink: 0; }
 
-    /* Trending in Sports — a collapsible accordion folded INTO a sports card
-       (or its own minimal card when there's no team tile). Reuses the shared
-       .accordion styles; overrides below make it sit flush inside the tile:
-       no nested box border/radius, a top-border separator from the content
-       above, and header/body horizontal padding zeroed to align with the
-       tile's own padding edge. */
-    .pt-trending-accordion {
-      margin: 12px 0 0;
-      border: none;
-      border-top: 1px solid var(--color-border);
-      border-radius: 0;
-      background: transparent;
-      overflow: visible;
-    }
-    .pt-trending-accordion .accordion-header {
-      padding: 10px 0 0;
-      background: transparent;
-      color: var(--pt-accent, #7d2eff);
-    }
-    .pt-trending-accordion .accordion-header:hover { background: transparent; }
-    .pt-trending-accordion .accordion-body { padding: 8px 0 0; border-top: none; }
-    /* Standalone (no team tile above): drop the top separator/margin. */
-    .pt-trending-standalone { --pt-accent: #7d2eff; }
-    .pt-trending-standalone .pt-trending-accordion { border-top: none; margin-top: 0; }
-
-    .pt-trending-items { display: flex; flex-direction: column; gap: 2px; }
-    .pt-trending-item {
-      display: flex; align-items: center; gap: 10px;
-      text-decoration: none; color: var(--color-text-primary);
-      border-radius: 8px; padding: 6px 4px;
-    }
-    .pt-trending-item:hover { background: var(--color-bg-page); }
-    .pt-trending-icon { flex-shrink: 0; object-fit: contain; }
-    .pt-trending-title { font-size: 13px; line-height: 1.3; }
-
-    /* Headline rows: dense single-line rows. Only rendering shape now that
-       Cards mode has been removed (see ROADMAP — replaced by live games). */
-    .pt-trending-items.pt-trending-list { gap: 0; }
-    .pt-trending-items.pt-trending-list .pt-trending-item { gap: 8px; padding: 3px 4px; }
-    .pt-trending-items.pt-trending-list .pt-trending-icon { width: 14px; height: 14px; }
-    .pt-trending-items.pt-trending-list .pt-trending-title {
-      font-size: 12px;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
-    /* When games render above, headlines become the secondary section —
-       a hairline separator + a touch of breathing room from the games. */
-    .pt-trending-items-secondary {
-      margin-top: 8px;
-      padding-top: 8px;
-      border-top: 1px solid var(--color-border);
-    }
-
-    /* Live/notable games (see ydSportsTrendingGames) — reuses the same
-       .pt-sports-team row markup as the main score-card tile so it reads as
-       a mini scoreboard, just more compact. */
-    .pt-trending-games { display: flex; flex-direction: column; gap: 10px; }
+    /* Games tab: live/trending games (see ydSportsTrendingGames), grouped
+       under a day heading (.pt-league-panel-date) so it's never ambiguous
+       when a game is being played. Reuses the same .pt-sports-team row
+       markup as the main score-card tile so it reads as a mini scoreboard. */
     .pt-trending-game {
       display: block; text-decoration: none; color: inherit;
       border-radius: 8px; padding: 6px 4px;
@@ -410,6 +388,53 @@
       color: var(--color-text-secondary); margin-bottom: 2px;
     }
     .pt-trending-game-status.pt-live { color: #d5000b; }
+
+    /* Trending in Sports (headlines only) — a collapsible accordion folded
+       INTO a sports card (or its own minimal card when there's no host
+       tile). Reuses the shared .accordion styles; goes edge-to-edge full
+       width via negative margins that cancel the tile's own side padding,
+       so it reads as a distinct footer section rather than an indented
+       sub-block — padding is added back so the header/body text still
+       lines up with the rest of the card's content. */
+    .pt-trending-accordion {
+      margin: 12px -14px 0;
+      padding: 0 14px;
+      border: none;
+      border-top: 1px solid var(--color-border);
+      border-radius: 0;
+      background: transparent;
+      overflow: visible;
+    }
+    .pt-trending-accordion .accordion-header {
+      padding: 10px 0 0;
+      background: transparent;
+      color: var(--pt-accent, #7d2eff);
+    }
+    .pt-trending-accordion .accordion-header:hover { background: transparent; }
+    .pt-trending-accordion .accordion-body { padding: 8px 0 0; border-top: none; }
+    /* Standalone (no host tile above): drop the top separator/margin. */
+    .pt-trending-standalone { --pt-accent: #7d2eff; }
+    .pt-trending-standalone .pt-trending-accordion { border-top: none; margin: 0 -14px; }
+
+    .pt-trending-items { display: flex; flex-direction: column; gap: 2px; }
+    .pt-trending-item {
+      display: flex; align-items: center; gap: 10px;
+      text-decoration: none; color: var(--color-text-primary);
+      border-radius: 8px; padding: 6px 4px;
+    }
+    .pt-trending-item:hover { background: var(--color-bg-page); }
+    .pt-trending-icon { flex-shrink: 0; object-fit: contain; }
+    .pt-trending-title { font-size: 13px; line-height: 1.3; }
+
+    /* Dense single-line rows. Icons sized up ~50% from the original 14px so
+       they read more clearly as real source thumbnails, not favicons. */
+    .pt-trending-items.pt-trending-list { gap: 0; }
+    .pt-trending-items.pt-trending-list .pt-trending-item { gap: 8px; padding: 3px 4px; }
+    .pt-trending-items.pt-trending-list .pt-trending-icon { width: 21px; height: 21px; border-radius: 4px; }
+    .pt-trending-items.pt-trending-list .pt-trending-title {
+      font-size: 12px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
 
     .header-actions {
       flex-shrink: 0;
@@ -2141,8 +2166,7 @@
     .segmented[data-active="2"]::before { transform: translateX(calc(200% + 4px)); }
     /* 2-tile variant (Scout answer display): indicator is half-width; the
        data-active="1" transform above already slides it exactly one tile. */
-    #scout-display-segmented::before,
-    #sports-trending-segmented::before { width: calc((100% - 6px) / 2); }
+    #scout-display-segmented::before { width: calc((100% - 6px) / 2); }
     .segmented-btn {
       flex: 1;
       position: relative;
@@ -2223,15 +2247,6 @@
               <span class="toggle-slider"></span>
             </span>
           </label>
-          <div class="settings-divider" aria-hidden="true"></div>
-          <div class="settings-header">Sports</div>
-          <div class="settings-row settings-row-segmented" role="radiogroup" aria-label="Trending in Sports content">
-            <span>Trending content</span>
-            <div class="segmented" id="sports-trending-segmented" data-active="0">
-              <button type="button" role="radio" data-trending-mode="games+headlines" class="segmented-btn" aria-checked="true">Both</button>
-              <button type="button" role="radio" data-trending-mode="games-only" class="segmented-btn" aria-checked="false">Games only</button>
-            </div>
-          </div>
         </div>
       </div>
       <button class="icon-btn" id="refresh" title="Re-scan current page" aria-label="Refresh">
