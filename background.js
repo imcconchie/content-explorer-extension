@@ -1253,8 +1253,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
       // --- Sports ---
       let sportsRelevant = false;
+      let teamIds = [];
       try {
-        const teamIds = extractSportsCandidates(text);
+        teamIds = extractSportsCandidates(text);
         if (teamIds.length) {
           sportsRelevant = true;
           const games = await ydSportsGames(teamIds);
@@ -1264,17 +1265,26 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         // Non-fatal.
       }
 
-      // --- Sports trending (cross-sport feed) ---
+      // --- Sports trending (headlines + per-league live games) ---
       // Shows whenever the article is sports-relevant (team OR league
       // detected), independent of whether a team score-card tile also
       // rendered above — deliberately allowed to appear alongside it.
+      // Games are scoped to the primary detected league (the first
+      // detected team's league, else the first detected league keyword);
+      // headlines stay cross-sport since that's the only shape Yahoo's
+      // editorial trending feed offers. See PROPERTY_APIS.md.
       let leagues = [];
       try {
         leagues = extractSportsLeagues(text);
         if (leagues.length) sportsRelevant = true;
         if (sportsRelevant) {
-          const trending = await ydSportsTrending();
+          const primaryLeague = teamIds.length ? (teamIds[0].split(".")[0] || "") : (leagues[0] || "").toLowerCase();
+          const [trending, trendingGames] = await Promise.all([
+            ydSportsTrending(),
+            primaryLeague ? ydSportsTrendingGames(primaryLeague) : Promise.resolve([]),
+          ]);
           if (trending.length) payload.sportsTrending = trending.slice(0, 5);
+          if (trendingGames.length) payload.sportsTrendingGames = trendingGames;
         }
       } catch (e) {
         // Non-fatal.

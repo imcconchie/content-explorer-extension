@@ -18,7 +18,7 @@ const SCOUT_SETTINGS_DEFAULTS = {
   answerFollowUpInline: false,
   theme: "system", // 'light' | 'dark' | 'system'
   scoutDisplay: "scrape", // 'scrape' (native render) | 'frame' (Scout UI in iframe)
-  sportsTrendingDisplay: "list", // 'list' (compact) | 'card' (larger icons)
+  sportsTrendingMode: "games+headlines", // 'games+headlines' | 'games-only' (headline fallback when no live game)
 };
 const scoutSettings = { ...SCOUT_SETTINGS_DEFAULTS };
 
@@ -82,13 +82,13 @@ function applyScoutSettingsToUi() {
   document.querySelectorAll("#scout-display-segmented .segmented-btn").forEach((b) => {
     b.setAttribute("aria-checked", b.dataset.scoutDisplay === display ? "true" : "false");
   });
-  // Sports trending display segmented control (list | card)
-  const trendingDisplay = scoutSettings.sportsTrendingDisplay || "list";
+  // Sports trending content-mode segmented control (games+headlines | games-only)
+  const trendingMode = scoutSettings.sportsTrendingMode || "games+headlines";
   const trendingSeg = document.getElementById("sports-trending-segmented");
-  const trendingIndex = ["list", "card"].indexOf(trendingDisplay);
+  const trendingIndex = ["games+headlines", "games-only"].indexOf(trendingMode);
   if (trendingSeg && trendingIndex >= 0) trendingSeg.setAttribute("data-active", String(trendingIndex));
   document.querySelectorAll("#sports-trending-segmented .segmented-btn").forEach((b) => {
-    b.setAttribute("aria-checked", b.dataset.trendingDisplay === trendingDisplay ? "true" : "false");
+    b.setAttribute("aria-checked", b.dataset.trendingMode === trendingMode ? "true" : "false");
   });
 }
 function initSettingsDropdown() {
@@ -158,18 +158,18 @@ function initSettingsDropdown() {
   });
   document.querySelectorAll("#sports-trending-segmented .segmented-btn").forEach((b) => {
     b.addEventListener("click", () => {
-      const v = b.dataset.trendingDisplay;
-      if (v !== "list" && v !== "card") return;
-      scoutSettings.sportsTrendingDisplay = v;
+      const v = b.dataset.trendingMode;
+      if (v !== "games+headlines" && v !== "games-only") return;
+      scoutSettings.sportsTrendingMode = v;
       saveScoutSettings();
       applyScoutSettingsToUi();
       // Re-render an open trending accordion's body live, in the new mode,
       // preserving its expanded/collapsed state.
       const acc = document.querySelector(".pt-trending-accordion");
-      if (acc && acc.__yeItems && typeof ytBuildTrendingItems === "function") {
+      if (acc && typeof ytBuildTrendingBody === "function") {
         acc.__yeMode = v;
         const body = acc.querySelector(".pt-trending-body");
-        if (body) { body.innerHTML = ""; body.appendChild(ytBuildTrendingItems(acc.__yeItems, v)); }
+        if (body) { body.innerHTML = ""; body.appendChild(ytBuildTrendingBody(acc.__yeHeadlines, acc.__yeGames, v)); }
       }
     });
   });
@@ -1831,8 +1831,9 @@ function loadPropertyTiles(title, description, bodyExcerpt) {
       const fins = Array.isArray(payload.finance) ? payload.finance : [];
       const sports = Array.isArray(payload.sports) ? payload.sports : [];
       const trending = Array.isArray(payload.sportsTrending) ? payload.sportsTrending : [];
+      const trendingGames = Array.isArray(payload.sportsTrendingGames) ? payload.sportsTrendingGames : [];
       const standings = payload.sportsStandings || null;
-      if (!fins.length && !sports.length && !trending.length && !standings) return; // no tiles → no container
+      if (!fins.length && !sports.length && !trending.length && !trendingGames.length && !standings) return; // no tiles → no container
       const c = ensurePropertyTilesContainer();
       c.innerHTML = "";
       for (const fin of fins) c.appendChild(renderFinanceTile(fin));
@@ -1851,8 +1852,8 @@ function loadPropertyTiles(title, description, bodyExcerpt) {
       // accordion. If there's a sports/standings tile, nest it inside so it
       // reads as part of the same card; otherwise give it its own minimal
       // sports card wrapper.
-      if (trending.length && typeof renderSportsTrendingAccordion === "function") {
-        const acc = renderSportsTrendingAccordion(trending, scoutSettings.sportsTrendingDisplay);
+      if ((trending.length || trendingGames.length) && typeof renderSportsTrendingAccordion === "function") {
+        const acc = renderSportsTrendingAccordion(trending, trendingGames, scoutSettings.sportsTrendingMode);
         if (lastSportsTile) {
           lastSportsTile.appendChild(acc);
         } else {

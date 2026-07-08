@@ -61,7 +61,18 @@ Reading Homepage 3.1.4's actual `components/back/sports/*.js` (not just its asse
 - Division leaders = teams where `team_standing.group_position === "1"` (string, not number). One row per division (NBA/MLB: 6, NFL: 8, NHL: 4).
 - Used by `ydSportsStandings(league)` in `lib/yahoo-direct.js`, rendered by `renderSportsStandingsTile()` — fills the "league-only article, no specific team" gap logged in ROADMAP.md.
 
-Also found in the same source but not adopted: `SPORTS_TRENDING_GAME_IDS_API` (`api-secure.sports.yahoo.com/v1/editorial/s/trending_game_ids`) — per-league-filterable live/other game ids, a plausible upgrade over our current cross-sport-only static trending feed (candidate for a later revision). `partner-query.finance.yahoo.com` — confirmed cookie-gated (401 "Invalid Cookie") the same way `query2.finance.yahoo.com` is; no clear win over what we already ship, not pursued.
+`partner-query.finance.yahoo.com` — confirmed cookie-gated (401 "Invalid Cookie") the same way `query2.finance.yahoo.com` is; no clear win over what we already ship, not pursued.
+
+## Sports trending games — live per-league scores (2026-07 addition, sourced from Homepage 3.1.4)
+
+`SPORTS_TRENDING_GAME_IDS_API` (`api-secure.sports.yahoo.com/v1/editorial/s/trending_game_ids?trending_config=new_tab&ysp_new_tab=1`) returns `{service: {trending_game_ids: {live, other, live_video}}}` — game ids like `mlb.g.460707224`, filterable per-league by string prefix (`mlb.g.`, `nba.g.`, ...). **This is a different data type from `ydSportsTrending`'s editorial headline feed** — it's live/notable GAMES, not curated articles — so it isn't a like-for-like source swap; it became a second, complementary content type in the Trending accordion.
+
+Resolving a game id into an actual score requires a second call: `SPORTS_SCOREBOARD_API` (`api-secure.sports.yahoo.com/v1/editorial/s/scoreboard?...&leagues={league}&date=current&v=2...`) returns `{service: {scoreboard: {games, teams, teamsportacularLogo, teamrecord, ...}}}`, keyed by the same game id. Both endpoints verified live, no auth, no origin gating.
+
+- `status_type` is the stable field to bucket on (`status.type.in_progress` / `status.type.final` / `status.type.pregame`) — the human `status_description` varies by sport/context (MLB showed "Live", not Homepage's hardcoded "In progress" constant).
+- `away_team_id`/`home_team_id` match our own `<league>.t.<n>` scheme, so `ydTeamLogoUrl()` slots in directly.
+- `navigation_links.match_page.url` is relative; prefix with `https://sports.yahoo.com`.
+- Used by `ydSportsTrendingGames(league)` in `lib/yahoo-direct.js`, rendered by `ytBuildTrendingGames()`. The Trending in Sports accordion now combines this with the existing headline feed under a user-facing "Trending content" setting: **Both** (games + headlines together) or **Games only** (headlines shown only as a fallback when the detected league has no live/trending game right now). This replaced the old List/Cards display-density toggle, which is now removed.
 
 ## Team + league logo assets (2026-07 addition)
 
