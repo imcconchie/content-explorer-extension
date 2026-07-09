@@ -231,8 +231,13 @@ let pageTitle = ""; // Normalized title for source-match comparison
 // analysis and paywall detection entirely — property tiles still work
 // (already reliably keyed off the site's own name in the page text, e.g.
 // Walmart → WMT, independent of this) — and show a simple company-news
-// search instead of Go Deeper/Related/Other. Edit this map to add/remove sites.
+// search instead of Go Deeper/Related/Other. Edit this map to add/remove
+// sites — grouped by region (US/UK/Canada) for readability only, the lookup
+// is a flat hostname match regardless of grouping. Country-specific TLDs
+// (amazon.co.uk vs amazon.com vs amazon.ca) are separate keys since they're
+// separate hostnames.
 const RETAIL_SITE_NAMES = {
+  // US
   "walmart.com": "Walmart",
   "amazon.com": "Amazon",
   "target.com": "Target",
@@ -246,6 +251,35 @@ const RETAIL_SITE_NAMES = {
   "kroger.com": "Kroger",
   "macys.com": "Macy's",
   "chewy.com": "Chewy",
+  // UK
+  "amazon.co.uk": "Amazon",
+  "ebay.co.uk": "eBay",
+  "argos.co.uk": "Argos",
+  "tesco.com": "Tesco",
+  "sainsburys.co.uk": "Sainsbury's",
+  "asda.com": "Asda",
+  "johnlewis.com": "John Lewis",
+  "currys.co.uk": "Currys",
+  "very.co.uk": "Very",
+  "next.co.uk": "Next",
+  "marksandspencer.com": "Marks & Spencer",
+  "boots.com": "Boots",
+  "diy.com": "B&Q",
+  "morrisons.com": "Morrisons",
+  "waitrose.com": "Waitrose",
+  "screwfix.com": "Screwfix",
+  // Canada
+  "amazon.ca": "Amazon",
+  "ebay.ca": "eBay",
+  "walmart.ca": "Walmart",
+  "canadiantire.ca": "Canadian Tire",
+  "costco.ca": "Costco",
+  "bestbuy.ca": "Best Buy",
+  "thebay.com": "Hudson's Bay",
+  "homedepot.ca": "Home Depot",
+  "lowes.ca": "Lowe's",
+  "indigo.ca": "Indigo",
+  "shoppersdrugmart.ca": "Shoppers Drug Mart",
 };
 function getRetailSiteInfo(url) {
   try {
