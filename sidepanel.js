@@ -1740,14 +1740,15 @@ function showTrendingFallback(thisInit) {
   showSearchBar("", null, { homeMode: true });
 }
 
-// Retail/e-commerce fallback (see RETAIL_SITE_NAMES / getRetailSiteInfo): a
-// flat "<Company> in the News" list instead of the Go Deeper/Related/Other
-// tiering — there's no "current article" on an order/cart/account page to
-// match those results against, so that whole distinction doesn't apply.
-// Reuses buildResultCard for the same real-thumbnail card style used
-// elsewhere. Explicitly clears pageSource/pageTitle so the NCP enrichment
-// pass's source-match "promote to Go Deeper" logic (which compares against
-// those) can't fire on stale data left over from a previous page.
+// Retail/e-commerce fallback (see RETAIL_SITE_NAMES / getRetailSiteInfo).
+// Same two groupings as the normal article flow, minus the Go Deeper/
+// Related split (there's no "current article" on an order/cart/account page
+// to source-match against, so viaYahoo results are just one "<Company> on
+// Yahoo" tier) — "Other results" (non-Yahoo articles + videos, pill tabs) is
+// the exact same shared section used elsewhere. Explicitly clears
+// pageSource/pageTitle so the NCP enrichment pass's source-match "promote to
+// Go Deeper" logic (which compares against those) can't fire on stale data
+// left over from a previous page.
 function showRetailCompanyNews(companyName) {
   pageSource = "";
   pageTitle = "";
@@ -1756,17 +1757,36 @@ function showRetailCompanyNews(companyName) {
     { action: "searchYahoo", title: companyName, titleCandidates: [], source: companyName },
     (response) => {
       removeLoading();
-      if (chrome.runtime.lastError || response?.error || !response.results?.length) {
+      if (chrome.runtime.lastError || response?.error) {
         appendStatus("no-results", `No recent ${companyName} news found.`);
         return;
       }
-      const section = document.createElement("div");
-      section.className = "results";
-      section.innerHTML = `<h3>${escapeHtml(companyName)} in the News</h3>`;
-      for (const r of response.results.slice(0, 5)) {
-        section.appendChild(buildResultCard(r, false));
+
+      // viaYahoo-priority sort (no current-article source-match here, unlike
+      // showResults()) then dedupe near-identical titles the same way.
+      function sortScore(r) {
+        if (r.viaYahoo && /^yahoo$/i.test((r.source || "").trim())) return 1;
+        if (r.viaYahoo) return 2;
+        return 3;
       }
-      contentEl.appendChild(section);
+      const sorted = [...(response.results || [])].sort((a, b) => sortScore(a) - sortScore(b));
+      const deduped = dedupeResultsByTitle(sorted);
+
+      const onYahoo = deduped.filter((r) => r.viaYahoo);
+      const otherResults = deduped.filter((r) => !r.viaYahoo);
+      const videos = filterStandaloneVideos(response.videoResults, deduped);
+
+      if (!onYahoo.length && !otherResults.length && !videos.length) {
+        appendStatus("no-results", `No recent ${companyName} news found.`);
+        return;
+      }
+
+      if (onYahoo.length) {
+        contentEl.appendChild(renderOnYahooSection(companyName, onYahoo));
+      }
+      const otherSection = renderOtherResultsSection(otherResults, videos, onYahoo.length === 0);
+      if (otherSection) contentEl.appendChild(otherSection);
+
       scheduleEnrichment();
     }
   );
@@ -1982,13 +2002,194 @@ function loadPropertyTiles(title, description, bodyExcerpt) {
   );
 }
 
-function showResults(results, currentSource, pageUrl, isPaywalled, videoResults) {
-  pageSource = currentSource || ""; // Store for NCP backfill match detection
-  pageTitle = normalizeTitle(document.querySelector(".article-info .title")?.textContent || "");
+// Drop near-duplicate titles from an already-sorted results array (sort
+// order determines which "version" of a duplicate survives — put preferred
+// versions first). Shared by showResults() (source-match aware sort) and
+// showRetailCompanyNews() (simpler viaYahoo-priority sort — there's no
+// "current article" on a retail order/cart page to source-match against).
+function dedupeResultsByTitle(results) {
+  const seenTitles = [];
+  return results.filter((r) => {
+    const norm = normalizeTitle(r.title || "");
+    if (!norm) return true; // keep untitled results
+    for (const seen of seenTitles) {
+      if (norm === seen) return false;
+      // Also catch near-duplicates like "Title" vs "Title | Source"
+      if (norm.startsWith(seen) || seen.startsWith(norm)) return false;
+      if (norm.length > 20 && seen.length > 20) {
+        const shorter = norm.length < seen.length ? norm : seen;
+        const longer = norm.length < seen.length ? seen : norm;
+        const prefixLen = Math.floor(shorter.length * 0.8);
+        if (longer.startsWith(shorter.slice(0, prefixLen))) return false;
+      }
+    }
+    seenTitles.push(norm);
+    return true;
+  });
+}
+
+// Videos not already covered by an article result (dedup by title) and not
+// Yahoo-hosted (those belong in the "on Yahoo" / Go Deeper tiers instead).
+// Shared by showResults() and showRetailCompanyNews().
+function filterStandaloneVideos(videoResults, articleResults) {
   function isYahooVideoUrl(url) {
     try { return new URL(url).hostname.endsWith("yahoo.com"); }
     catch { return false; }
   }
+  const allArticleTitles = articleResults.map((r) => normalizeTitle(r.title || ""));
+  return (videoResults || []).filter((v) => {
+    if (isYahooVideoUrl(v.url)) return false;
+    const vTitle = normalizeTitle(v.title || "");
+    if (!vTitle || vTitle.length < 15) return true;
+    return !allArticleTitles.some((at) => at.length > 15 && (at.includes(vTitle) || vTitle.includes(at)));
+  });
+}
+
+// "Other results" — non-Yahoo articles + videos in one accordion with
+// Articles/Videos pill tabs. Shared by showResults() and
+// showRetailCompanyNews() so both surfaces behave identically. Returns null
+// (nothing to append) when there's neither.
+function renderOtherResultsSection(otherResults, videos, autoExpand) {
+  const hasArticles = otherResults.length > 0;
+  const hasVideos = videos.length > 0;
+  if (!hasArticles && !hasVideos) return null;
+
+  const section = document.createElement("div");
+  section.className = "results";
+  section.innerHTML = `<h3>Other results</h3>`;
+
+  const accordion = document.createElement("details");
+  accordion.className = "accordion";
+  if (autoExpand) accordion.open = true;
+
+  const summary = document.createElement("summary");
+  summary.className = "accordion-header";
+
+  // Build pill tabs — no pre-selected state, separator between label and count
+  const pillsHtml = [];
+  if (hasArticles) {
+    pillsHtml.push(`<button class="pill-tab" data-tab="articles">Articles <span class="pill-sep">|</span> <span class="pill-count">${otherResults.length}</span></button>`);
+  }
+  if (hasVideos) {
+    pillsHtml.push(`<button class="pill-tab" data-tab="videos">Videos <span class="pill-sep">|</span> <span class="pill-count">${videos.length}</span></button>`);
+  }
+
+  summary.innerHTML = `
+    <div class="pill-tabs">
+      ${pillsHtml.join("")}
+    </div>
+    <span class="accordion-right">
+      <svg class="accordion-chevron" viewBox="0 0 16 16"><polyline points="6 4 10 8 6 12"/></svg>
+    </span>
+  `;
+
+  accordion.appendChild(summary);
+
+  const body = document.createElement("div");
+  body.className = "accordion-body";
+
+  // Articles container (hidden until pill selected)
+  if (hasArticles) {
+    const articlesDiv = document.createElement("div");
+    articlesDiv.className = "tab-content";
+    articlesDiv.setAttribute("data-tab-content", "articles");
+    articlesDiv.style.display = "none";
+    for (const result of otherResults) {
+      articlesDiv.appendChild(buildResultCard(result, false));
+    }
+    body.appendChild(articlesDiv);
+  }
+
+  // Videos container (hidden until pill selected)
+  if (hasVideos) {
+    const videosDiv = document.createElement("div");
+    videosDiv.className = "tab-content";
+    videosDiv.setAttribute("data-tab-content", "videos");
+    videosDiv.style.display = "none";
+    for (const video of videos) {
+      videosDiv.appendChild(buildVideoCard(video));
+    }
+    body.appendChild(videosDiv);
+  }
+
+  accordion.appendChild(body);
+
+  // Track last selected tab for chevron toggle
+  let lastSelectedTab = hasArticles ? "articles" : "videos";
+
+  // Pill click: select tab + expand
+  summary.addEventListener("click", (e) => {
+    const pill = e.target.closest(".pill-tab");
+    if (!pill) return; // Let the default <details> toggle handle chevron clicks
+    e.preventDefault();
+    e.stopPropagation();
+
+    const tab = pill.getAttribute("data-tab");
+    lastSelectedTab = tab;
+
+    summary.querySelectorAll(".pill-tab").forEach((p) => p.classList.remove("active"));
+    pill.classList.add("active");
+
+    body.querySelectorAll(".tab-content").forEach((c) => {
+      c.style.display = c.getAttribute("data-tab-content") === tab ? "" : "none";
+    });
+
+    if (!accordion.open) accordion.open = true;
+  });
+
+  // Chevron toggle: when opening, show the last selected tab (default: articles)
+  accordion.addEventListener("toggle", () => {
+    if (accordion.open) {
+      const activePill = summary.querySelector(".pill-tab.active");
+      if (!activePill) {
+        const defaultPill = summary.querySelector(`[data-tab="${lastSelectedTab}"]`);
+        if (defaultPill) defaultPill.classList.add("active");
+      }
+      body.querySelectorAll(".tab-content").forEach((c) => {
+        c.style.display = c.getAttribute("data-tab-content") === lastSelectedTab ? "" : "none";
+      });
+    }
+  });
+
+  section.appendChild(accordion);
+  return section;
+}
+
+// Simple "<Company> on Yahoo" grouping — same visual/behavioral pattern as
+// Go Deeper/Related on Yahoo elsewhere (plain list if ≤5, collapsed
+// accordion with count if more), just a single tier since there's no
+// "current article" here to split Go Deeper vs Related against.
+function renderOnYahooSection(companyName, onYahoo) {
+  const label = `${escapeHtml(companyName)} on Yahoo`;
+  if (onYahoo.length <= 5) {
+    const section = document.createElement("div");
+    section.className = "results";
+    section.innerHTML = `<h3>${label}</h3>`;
+    for (const r of onYahoo) section.appendChild(buildResultCard(r, false));
+    return section;
+  }
+  const accordion = document.createElement("details");
+  accordion.className = "accordion";
+  const summary = document.createElement("summary");
+  summary.className = "accordion-header";
+  summary.innerHTML = `
+    ${label}
+    <span class="accordion-right">
+      <span class="accordion-count">${onYahoo.length}</span>
+      <svg class="accordion-chevron" viewBox="0 0 16 16"><polyline points="6 4 10 8 6 12"/></svg>
+    </span>
+  `;
+  accordion.appendChild(summary);
+  const body = document.createElement("div");
+  body.className = "accordion-body";
+  for (const r of onYahoo) body.appendChild(buildResultCard(r, false));
+  accordion.appendChild(body);
+  return accordion;
+}
+
+function showResults(results, currentSource, pageUrl, isPaywalled, videoResults) {
+  pageSource = currentSource || ""; // Store for NCP backfill match detection
+  pageTitle = normalizeTitle(document.querySelector(".article-info .title")?.textContent || "");
 
   // Source-match: requires same publisher AND same article (title similarity).
   // checkSourceMatch() handles the Yahoo-on-Yahoo exclusion internally.
@@ -2029,28 +2230,7 @@ function showResults(results, currentSource, pageUrl, isPaywalled, videoResults)
     return 3;
   }
   const sorted = [...filtered].sort((a, b) => sortScore(a) - sortScore(b));
-
-  // Remove duplicates by normalized title similarity
-  const seenTitles = [];
-  const deduped = sorted.filter((r) => {
-    const norm = normalizeTitle(r.title || "");
-    if (!norm) return true; // keep untitled results
-    // Check if this title is too similar to one we've already seen
-    for (const seen of seenTitles) {
-      if (norm === seen) return false;
-      // Also catch near-duplicates like "Title" vs "Title | Source"
-      if (norm.startsWith(seen) || seen.startsWith(norm)) return false;
-      if (norm.length > 20 && seen.length > 20) {
-        // Check if they share a long prefix (first 80% of shorter one)
-        const shorter = norm.length < seen.length ? norm : seen;
-        const longer = norm.length < seen.length ? seen : norm;
-        const prefixLen = Math.floor(shorter.length * 0.8);
-        if (longer.startsWith(shorter.slice(0, prefixLen))) return false;
-      }
-    }
-    seenTitles.push(norm);
-    return true;
-  });
+  const deduped = dedupeResultsByTitle(sorted);
 
   // Three-tier grouping:
   // 1. "Go Deeper on Yahoo" — same/matching article that's actually on Yahoo
@@ -2134,119 +2314,9 @@ function showResults(results, currentSource, pageUrl, isPaywalled, videoResults)
   }
 
   // --- Other Results (non-Yahoo) with Articles/Videos pill tabs ---
-  // Filter out Yahoo videos (already covered in Go Deeper / Related tiers)
-  // and deduplicate against article results by title similarity
-  const allArticleTitles = deduped.map((r) => normalizeTitle(r.title || ""));
-  const videos = (videoResults || []).filter((v) => {
-    if (isYahooVideoUrl(v.url)) return false;
-    const vTitle = normalizeTitle(v.title || "");
-    if (!vTitle || vTitle.length < 15) return true;
-    return !allArticleTitles.some((at) => at.length > 15 && (at.includes(vTitle) || vTitle.includes(at)));
-  });
-  const hasArticles = otherResults.length > 0;
-  const hasVideos = videos.length > 0;
-
-  if (hasArticles || hasVideos) {
-    const section = document.createElement("div");
-    section.className = "results";
-    section.innerHTML = `<h3>Other results</h3>`;
-
-    const accordion = document.createElement("details");
-    accordion.className = "accordion";
-    if (autoExpandOther) accordion.open = true;
-
-    const summary = document.createElement("summary");
-    summary.className = "accordion-header";
-
-    // Build pill tabs — no pre-selected state, separator between label and count
-    const pillsHtml = [];
-    if (hasArticles) {
-      pillsHtml.push(`<button class="pill-tab" data-tab="articles">Articles <span class="pill-sep">|</span> <span class="pill-count">${otherResults.length}</span></button>`);
-    }
-    if (hasVideos) {
-      pillsHtml.push(`<button class="pill-tab" data-tab="videos">Videos <span class="pill-sep">|</span> <span class="pill-count">${videos.length}</span></button>`);
-    }
-
-    summary.innerHTML = `
-      <div class="pill-tabs">
-        ${pillsHtml.join("")}
-      </div>
-      <span class="accordion-right">
-        <svg class="accordion-chevron" viewBox="0 0 16 16"><polyline points="6 4 10 8 6 12"/></svg>
-      </span>
-    `;
-
-    accordion.appendChild(summary);
-
-    const body = document.createElement("div");
-    body.className = "accordion-body";
-
-    // Articles container (hidden until pill selected)
-    if (hasArticles) {
-      const articlesDiv = document.createElement("div");
-      articlesDiv.className = "tab-content";
-      articlesDiv.setAttribute("data-tab-content", "articles");
-      articlesDiv.style.display = "none";
-      for (const result of otherResults) {
-        articlesDiv.appendChild(buildResultCard(result, false));
-      }
-      body.appendChild(articlesDiv);
-    }
-
-    // Videos container (hidden until pill selected)
-    if (hasVideos) {
-      const videosDiv = document.createElement("div");
-      videosDiv.className = "tab-content";
-      videosDiv.setAttribute("data-tab-content", "videos");
-      videosDiv.style.display = "none";
-      for (const video of videos) {
-        videosDiv.appendChild(buildVideoCard(video));
-      }
-      body.appendChild(videosDiv);
-    }
-
-    accordion.appendChild(body);
-
-    // Track last selected tab for chevron toggle
-    let lastSelectedTab = hasArticles ? "articles" : "videos";
-
-    // Pill click: select tab + expand
-    summary.addEventListener("click", (e) => {
-      const pill = e.target.closest(".pill-tab");
-      if (!pill) return; // Let the default <details> toggle handle chevron clicks
-      e.preventDefault();
-      e.stopPropagation();
-
-      const tab = pill.getAttribute("data-tab");
-      lastSelectedTab = tab;
-
-      summary.querySelectorAll(".pill-tab").forEach((p) => p.classList.remove("active"));
-      pill.classList.add("active");
-
-      body.querySelectorAll(".tab-content").forEach((c) => {
-        c.style.display = c.getAttribute("data-tab-content") === tab ? "" : "none";
-      });
-
-      if (!accordion.open) accordion.open = true;
-    });
-
-    // Chevron toggle: when opening, show the last selected tab (default: articles)
-    accordion.addEventListener("toggle", () => {
-      if (accordion.open) {
-        const activePill = summary.querySelector(".pill-tab.active");
-        if (!activePill) {
-          const defaultPill = summary.querySelector(`[data-tab="${lastSelectedTab}"]`);
-          if (defaultPill) defaultPill.classList.add("active");
-        }
-        body.querySelectorAll(".tab-content").forEach((c) => {
-          c.style.display = c.getAttribute("data-tab-content") === lastSelectedTab ? "" : "none";
-        });
-      }
-    });
-
-    section.appendChild(accordion);
-    contentEl.appendChild(section);
-  }
+  const videos = filterStandaloneVideos(videoResults, deduped);
+  const otherSection = renderOtherResultsSection(otherResults, videos, autoExpandOther);
+  if (otherSection) contentEl.appendChild(otherSection);
 }
 
 function buildVideoCard(video) {
