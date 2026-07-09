@@ -221,6 +221,42 @@ let sourceCommentCount = 0; // Comment count from the source page for comparison
 let pageSource = ""; // Current page's source name for backfill match detection
 let pageTitle = ""; // Normalized title for source-match comparison
 
+// Retail/e-commerce sites whose pages (order history, cart, account, product
+// listings) are never "articles" — full content-based search on these
+// produces noise. Found via a real report: a Walmart order page titled "Jul
+// 07, 2026 order" reduces (after stop-word filtering) to the near-meaningless
+// query "jul 2026 order", which coincidentally scores well against unrelated
+// evergreen content ("2026 NFL Draft order" — a heavily-syndicated phrase
+// across Yahoo Sports partners). For these domains we skip full-page
+// analysis and paywall detection entirely — property tiles still work
+// (already reliably keyed off the site's own name in the page text, e.g.
+// Walmart → WMT, independent of this) — and show a simple company-news
+// search instead of Go Deeper/Related/Other. Edit this map to add/remove sites.
+const RETAIL_SITE_NAMES = {
+  "walmart.com": "Walmart",
+  "amazon.com": "Amazon",
+  "target.com": "Target",
+  "ebay.com": "eBay",
+  "bestbuy.com": "Best Buy",
+  "costco.com": "Costco",
+  "homedepot.com": "Home Depot",
+  "lowes.com": "Lowe's",
+  "etsy.com": "Etsy",
+  "wayfair.com": "Wayfair",
+  "kroger.com": "Kroger",
+  "macys.com": "Macy's",
+  "chewy.com": "Chewy",
+};
+function getRetailSiteInfo(url) {
+  try {
+    const hostname = new URL(url).hostname.replace(/^www\./, "");
+    const name = RETAIL_SITE_NAMES[hostname];
+    return name ? { name } : null;
+  } catch {
+    return null;
+  }
+}
+
 // Stop words — mirrors background.js for consistent scoring
 const STOP_WORDS = new Set([
   "a","an","the","and","or","but","in","on","at","to","for","of","with",
@@ -1062,54 +1098,63 @@ async function init() {
     return;
   }
 
+  // Retail/e-commerce site (see RETAIL_SITE_NAMES) — computed once here and
+  // reused below. Exempted from the feed/homepage/search-page rejection
+  // right below (a retail homepage should still get ticker + company news,
+  // not "click on an article to get started") and from the title-quality
+  // gate later (an order/cart page's title doesn't need to look article-like).
+  const retailSite = getRetailSiteInfo(tab.url);
+
   // Detect feeds, search pages, and homepages — these aren't individual articles
-  try {
-    const pageUrl = new URL(tab.url);
-    const host = pageUrl.hostname.replace("www.", "");
-    const path = pageUrl.pathname;
+  if (!retailSite) {
+    try {
+      const pageUrl = new URL(tab.url);
+      const host = pageUrl.hostname.replace("www.", "");
+      const path = pageUrl.pathname;
 
-    // Search result pages
-    const isSearchPage = (
-      host === "scout.yahoo.com" ||
-      host === "search.yahoo.com" || host === "news.search.yahoo.com" || host === "video.search.yahoo.com" ||
-      (host === "google.com" && path.startsWith("/search")) ||
-      (host === "bing.com" && path.startsWith("/search")) ||
-      (host === "duckduckgo.com") ||
-      (host === "search.brave.com")
-    );
+      // Search result pages
+      const isSearchPage = (
+        host === "scout.yahoo.com" ||
+        host === "search.yahoo.com" || host === "news.search.yahoo.com" || host === "video.search.yahoo.com" ||
+        (host === "google.com" && path.startsWith("/search")) ||
+        (host === "bing.com" && path.startsWith("/search")) ||
+        (host === "duckduckgo.com") ||
+        (host === "search.brave.com")
+      );
 
-    // Any site's root path is a homepage/feed, not an individual article
-    const isRootHomepage = (path === "/" || path === "");
+      // Any site's root path is a homepage/feed, not an individual article
+      const isRootHomepage = (path === "/" || path === "");
 
-    // Feed-specific paths on aggregator or social sites (e.g., /feed, /home)
-    const feedHosts = ["yahoo.com", "reddit.com", "news.google.com", "msn.com",
-      "facebook.com", "linkedin.com", "x.com", "twitter.com", "substack.com",
-      "medium.com", "threads.net", "bsky.app"];
-    const isFeedPath = feedHosts.includes(host) && (path === "/feed" || path === "/home");
+      // Feed-specific paths on aggregator or social sites (e.g., /feed, /home)
+      const feedHosts = ["yahoo.com", "reddit.com", "news.google.com", "msn.com",
+        "facebook.com", "linkedin.com", "x.com", "twitter.com", "substack.com",
+        "medium.com", "threads.net", "bsky.app"];
+      const isFeedPath = feedHosts.includes(host) && (path === "/feed" || path === "/home");
 
-    // Podcast show/listing pages — treat like feeds (episode pages continue to search)
-    let isPodShowPage = false;
-    if (/^(open\.spotify\.com|podcasts\.apple\.com|overcast\.fm|pocketcasts\.com|castro\.fm|podbean\.com|podcast\.app)$/i.test(host)) {
-      const isEpisodeUrl = (host === "open.spotify.com" && path.startsWith("/episode/"))
-        || (host === "podcasts.apple.com" && pageUrl.search.includes("i="))
-        || (host === "overcast.fm" && /^\/\+[^/]+\/.+/.test(path))
-        || (host === "pocketcasts.com" && /\/episodes\//.test(path))
-        || (host === "podcast.app" && /-e\d+/.test(path))
-        || (host === "podbean.com" && /\/e\//.test(path))
-        || (host === "castro.fm" && /\/episode\//.test(path));
-      isPodShowPage = !isEpisodeUrl && !isRootHomepage;
-    }
-
-    if (isSearchPage || isRootHomepage || isFeedPath || isPodShowPage) {
-      if (isPodShowPage) {
-        showFeedMessage(false, true);
-      } else {
-        const postHosts = ["reddit.com", "linkedin.com", "x.com", "twitter.com", "facebook.com", "threads.net", "bsky.app", "substack.com", "medium.com"];
-        showFeedMessage(postHosts.includes(host));
+      // Podcast show/listing pages — treat like feeds (episode pages continue to search)
+      let isPodShowPage = false;
+      if (/^(open\.spotify\.com|podcasts\.apple\.com|overcast\.fm|pocketcasts\.com|castro\.fm|podbean\.com|podcast\.app)$/i.test(host)) {
+        const isEpisodeUrl = (host === "open.spotify.com" && path.startsWith("/episode/"))
+          || (host === "podcasts.apple.com" && pageUrl.search.includes("i="))
+          || (host === "overcast.fm" && /^\/\+[^/]+\/.+/.test(path))
+          || (host === "pocketcasts.com" && /\/episodes\//.test(path))
+          || (host === "podcast.app" && /-e\d+/.test(path))
+          || (host === "podbean.com" && /\/e\//.test(path))
+          || (host === "castro.fm" && /\/episode\//.test(path));
+        isPodShowPage = !isEpisodeUrl && !isRootHomepage;
       }
-      return;
-    }
-  } catch {}
+
+      if (isSearchPage || isRootHomepage || isFeedPath || isPodShowPage) {
+        if (isPodShowPage) {
+          showFeedMessage(false, true);
+        } else {
+          const postHosts = ["reddit.com", "linkedin.com", "x.com", "twitter.com", "facebook.com", "threads.net", "bsky.app", "substack.com", "medium.com"];
+          showFeedMessage(postHosts.includes(host));
+        }
+        return;
+      }
+    } catch {}
+  }
 
   currentTabId = tab.id;
   currentUrl = tab.url;
@@ -1144,6 +1189,21 @@ async function init() {
   }
   if (thisInit !== initId) return;
 
+  // Remove loading status
+  document.getElementById("status")?.remove();
+
+  // Retail/e-commerce site — skip the "this is an article" treatment (info
+  // card, paywall check, title-quality gate, full content search) entirely.
+  // Property tiles still run (independent detection, already reliable here)
+  // alongside a simple company-news search. Checked before the title-length
+  // gate below since an order/cart page's title doesn't need to look
+  // article-like for this path.
+  if (retailSite) {
+    loadPropertyTiles(metadata?.title || "", metadata?.description || "", metadata?.bodyExcerpt || "");
+    showRetailCompanyNews(retailSite.name);
+    return;
+  }
+
   if (!metadata?.title || metadata.title.length < 5) {
     showStatus("no-results", "No article detected on this page.");
     return;
@@ -1151,9 +1211,6 @@ async function init() {
 
   // Store source page comment count for later comparison
   sourceCommentCount = metadata.commentCount || 0;
-
-  // Remove loading status
-  document.getElementById("status")?.remove();
 
   // Show article info card with inline paywall badge
   showArticleInfo(metadata);
@@ -1647,6 +1704,38 @@ function showTrendingFallback(thisInit) {
 
   // Generic home-mode search bar — links to main search/scout pages without query
   showSearchBar("", null, { homeMode: true });
+}
+
+// Retail/e-commerce fallback (see RETAIL_SITE_NAMES / getRetailSiteInfo): a
+// flat "<Company> in the News" list instead of the Go Deeper/Related/Other
+// tiering — there's no "current article" on an order/cart/account page to
+// match those results against, so that whole distinction doesn't apply.
+// Reuses buildResultCard for the same real-thumbnail card style used
+// elsewhere. Explicitly clears pageSource/pageTitle so the NCP enrichment
+// pass's source-match "promote to Go Deeper" logic (which compares against
+// those) can't fire on stale data left over from a previous page.
+function showRetailCompanyNews(companyName) {
+  pageSource = "";
+  pageTitle = "";
+  appendLoading(`Searching Yahoo for ${companyName} news...`);
+  chrome.runtime.sendMessage(
+    { action: "searchYahoo", title: companyName, titleCandidates: [], source: companyName },
+    (response) => {
+      removeLoading();
+      if (chrome.runtime.lastError || response?.error || !response.results?.length) {
+        appendStatus("no-results", `No recent ${companyName} news found.`);
+        return;
+      }
+      const section = document.createElement("div");
+      section.className = "results";
+      section.innerHTML = `<h3>${escapeHtml(companyName)} in the News</h3>`;
+      for (const r of response.results.slice(0, 5)) {
+        section.appendChild(buildResultCard(r, false));
+      }
+      contentEl.appendChild(section);
+      scheduleEnrichment();
+    }
+  );
 }
 
 function showFeedMessage(isPostBased = false, isPodcastShow = false) {
