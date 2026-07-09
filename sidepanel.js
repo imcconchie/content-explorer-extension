@@ -1850,6 +1850,10 @@ function loadPropertyTiles(title, description, bodyExcerpt) {
           wrap.appendChild(acc);
           c.appendChild(wrap);
         }
+        // The accordion's items are real result-cards (see ytBuildTrendingItems)
+        // with no baked-in thumbnail/source — trigger the same NCP enrichment
+        // pass Go Deeper/Related/Other results use to fill them in.
+        scheduleEnrichment();
       }
     }
   );

@@ -416,25 +416,10 @@
     .pt-trending-standalone { --pt-accent: #7d2eff; }
     .pt-trending-standalone .pt-trending-accordion { border-top: none; margin: 0 -14px; }
 
-    .pt-trending-items { display: flex; flex-direction: column; gap: 2px; }
-    .pt-trending-item {
-      display: flex; align-items: center; gap: 10px;
-      text-decoration: none; color: var(--color-text-primary);
-      border-radius: 8px; padding: 6px 4px;
-    }
-    .pt-trending-item:hover { background: var(--color-bg-page); }
-    .pt-trending-icon { flex-shrink: 0; object-fit: contain; }
-    .pt-trending-title { font-size: 13px; line-height: 1.3; }
-
-    /* Dense single-line rows. Icons sized up ~50% from the original 14px so
-       they read more clearly as real source thumbnails, not favicons. */
-    .pt-trending-items.pt-trending-list { gap: 0; }
-    .pt-trending-items.pt-trending-list .pt-trending-item { gap: 8px; padding: 3px 4px; }
-    .pt-trending-items.pt-trending-list .pt-trending-icon { width: 21px; height: 21px; border-radius: 4px; }
-    .pt-trending-items.pt-trending-list .pt-trending-title {
-      font-size: 12px;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
+    /* Items are real .result-item cards (see ytBuildTrendingItems) — same
+       thumbnail + source-badge + headline style as Go Deeper/Related/Other
+       results, so no bespoke row styling needed here. */
+    .pt-trending-items .result-item:last-child { margin-bottom: 0; }
 
     .header-actions {
       flex-shrink: 0;
