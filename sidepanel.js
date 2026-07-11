@@ -1707,6 +1707,27 @@ function showTrendingFallback(thisInit) {
   `;
   contentEl.appendChild(card);
 
+  // Prominent Scout entry point for this view (Phase 2 — new-tab/start-page
+  // experience) — same bar component as the article flow, just with no
+  // title/URL context, so it falls back to its generic prompt ("What's
+  // happening in the news?").
+  showScoutTopBar("", "", card);
+
+  // Last-visited property (Finance/Sports) — re-fetches fresh live data
+  // using the same inputs that produced a tile last time (see the caching
+  // side-effect in loadPropertyTiles), so a stock price or game score shown
+  // here is always current, never a stale snapshot. No-ops silently if
+  // there's no recent-enough cached visit.
+  try {
+    chrome.storage.local.get(["lastVisitedProperty"], (result) => {
+      if (thisInit !== initId) return;
+      const cached = result?.lastVisitedProperty;
+      if (cached && Date.now() - cached.timestamp < LAST_VISITED_PROPERTY_TTL_MS) {
+        loadPropertyTiles(cached.title, cached.description, cached.bodyExcerpt);
+      }
+    });
+  } catch {}
+
   const section = document.createElement("div");
   section.className = "results";
   const headerLink = `<a class="trending-link" href="https://www.yahoo.com/trending/?fr=konchYSG&fr2=konchYSGP" target="_blank" rel="noopener">See the full list</a>`;
@@ -1931,11 +1952,20 @@ function ensurePropertyTilesContainer() {
   if (c) return c;
   c = document.createElement("div");
   c.id = "property-tiles";
-  const card = document.querySelector(".article-info");
+  // Anchor after the article-info card on a real article, or after the
+  // trending-fallback's intro card on the new-tab/start-page view (see
+  // showTrendingFallback) — either way, tiles sit right below the page's
+  // own "what am I looking at" context instead of always jumping to the top.
+  const card = document.querySelector(".article-info") || document.querySelector(".feed-message-card");
   if (card && card.parentNode) card.insertAdjacentElement("afterend", c);
   else contentEl.insertBefore(c, contentEl.firstChild);
   return c;
 }
+
+// TTL for the "last visited property" cache (see loadPropertyTiles below) —
+// long enough to persist across a work session, short enough that a
+// property from days ago doesn't linger awkwardly on the new-tab view.
+const LAST_VISITED_PROPERTY_TTL_MS = 6 * 60 * 60 * 1000;
 
 function loadPropertyTiles(title, description, bodyExcerpt) {
   const existing = document.getElementById("property-tiles");
@@ -1953,6 +1983,17 @@ function loadPropertyTiles(title, description, bodyExcerpt) {
       const league = payload.sportsLeague || "";
       const hasLeagueContent = !!(standings || trendingGames.length);
       if (!fins.length && !sports.length && !trending.length && !hasLeagueContent) return; // no tiles → no container
+
+      // Cache the inputs (not the rendered output) so the new-tab/start-page
+      // view (showTrendingFallback) can re-run this same function later and
+      // get a live re-fetch — a stock price or game score shown there is
+      // always current, never a stale snapshot from whenever this ran.
+      try {
+        chrome.storage.local.set({
+          lastVisitedProperty: { title, description, bodyExcerpt, timestamp: Date.now() },
+        });
+      } catch {}
+
       const c = ensurePropertyTilesContainer();
       c.innerHTML = "";
       for (const fin of fins) c.appendChild(renderFinanceTile(fin));
@@ -3653,8 +3694,8 @@ function hideScoutTopBar() {
   if (slot) slot.innerHTML = "";
 }
 
-function showScoutTopBar(title, pageUrl) {
-  const articleCard = document.querySelector(".article-info");
+function showScoutTopBar(title, pageUrl, container) {
+  const articleCard = container || document.querySelector(".article-info");
   if (!articleCard) return;
 
   // Always update the cached title so a later toggle-on can re-render even if
