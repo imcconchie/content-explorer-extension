@@ -17,12 +17,14 @@ Repository facts:
 
 ## Now (in progress)
 
-- **Between phases.** Scout inline embed complete (v0.1.12) and merging to `main`. Next: branch `phase-1-property-tiles` for the per-property Yahoo tiles (Finance / Sports / News from direct APIs, no LLM).
-- **Iain's homework:** send `SCOUT_OUTREACH.md` drafts — now a courtesy heads-up (we're embedding Scout) rather than a blocker; and the Search API v3 proxy decision (see Open questions).
+- **Phase 1 (property tiles) complete and merged to `main` at `v0.1.31`.** Next: branch `phase-2-newtab-sidebar` — enrich the side panel's existing new-tab/cold-start fallback (`showTrendingFallback()`) into a fuller dashboard (last-visited property tile + more prominent Scout entry point), entirely within the side panel — no `chrome_url_overrides.newtab` page. See the plan (`~/.claude/plans/it-s-been-a-minute-gleaming-ocean.md`) for the full phase sequence: Phase 2 (new-tab/sidebar) → Phase 3 (UI refinement, deletes `prototype-hidden-tab/` first) → Phase 4 (code/performance review, then share with the Lens team) → Phase 5 (Search API v3 official access + Yahoo outreach + launch prep, deliberately last).
+- **Iain's homework:** the Search API v3 proxy decision + Curtis Holland conversation are now explicitly Phase 5 work, not blocking anything before then.
 
 ## Shipped
 
 _No versioned CWS releases yet — pre-v0.1.0 CWS submission. All versions below run unpacked in Iain's Chrome._
+
+**Phase 1 (property tiles) — merged to `main`, tagged `v0.1.31`.** Finance tile (ticker + news) plus a Sports feature set that grew well past its original scope: team score cards, an offseason content fallback, league-wide division standings, live/trending per-league games in a League/Games tab UI, and a "Trending in Sports" section with real article thumbnails (all detailed further up this file and in `PROPERTY_APIS.md`). Also fixed along the way: a retail/e-commerce search-quality bug (Walmart/Amazon/etc. order pages producing junk results), now routed through a 40-site US/UK/Canada domain map to property tiles + company-news search instead.
 
 **Scout inline — WORKING via iframe embed (v0.1.5 → v0.1.12).** After the API-replay and MAIN-world routes were both 403'd at Envoy, the working approach is embedding Scout's real chat page in the side panel so the fetch rides a genuine user gesture. Details:
 - Two display modes, settings toggle "Answer display: Native | Scout UI", **Native (scrape) is default**.
@@ -32,7 +34,7 @@ _No versioned CWS releases yet — pre-v0.1.0 CWS submission. All versions below
 - DNR rule 2 strips `X-Frame-Options` / CSP `frame-ancestors` on scout.yahoo.com sub_frames so it can be framed at all.
 
 **Phase 0 investigation (v0.1.0 → v0.1.4):**
-- `SEARCH_API.md` — Yahoo Search API v3 identified. Contact `skirk` in Consumer Search Core, precedent APIGTWY-976 (Orion iOS). Recommendation: thin proxy in Phase 2 (decision pending Iain).
+- `SEARCH_API.md` — Yahoo Search API v3 identified. Contact `skirk` in Consumer Search Core, precedent APIGTWY-976 (Orion iOS). Recommendation: thin proxy, now sequenced as Phase 5 (decision pending Iain) — deliberately last, after Phases 2-4 land.
 - `SCOUT_FAILURE.md` + `SCOUT_MAINWORLD.md` + `SCOUT_OUTREACH.md` — full Scout inline diagnosis (API replay + MAIN-world both 403'd; superseded by the working iframe embed above).
 - Version stamp mechanism + per-commit patch bump convention established.
 - `SCOUT_EMBED.md` marked SUPERSEDED (retained for UI-contract context).
@@ -61,7 +63,8 @@ Post-v1 candidates to revisit if the extension gets traction:
 - On-demand LLM enrichment (user-clicked "Explain this" button — cost scales with intent).
 - Property-tile personalization (favorite teams, watchlist tickers) via `chrome.storage.sync`.
 - Real Scout handoff with structured context, once we understand the current Scout API shape.
-- Right-panel widget as a user-choice alternative to the side panel — only if it can avoid covering ads.
+
+**Explicitly ruled out (not a post-v1 candidate):** a right-panel widget overlay on yahoo.com pages, like Homepage 3.1.4's own — decided against building this in any form.
 
 Phase 1 property tiles — styling + News NCP deferred:
 - **Finance + Sports tile visual polish.** Functional as of v0.1.14 but the styling needs a cleanup pass in a future rev (spacing, typography, dark-mode balance, news-item treatment). Data layer + structure are settled; this is purely visual.
@@ -92,12 +95,11 @@ Scout inline embed — polish deferred to later (working today, these are refine
 
 ## Open questions
 
-- **Search API v3 / proxy decision** — Search API v3 exists (see `SEARCH_API.md`) but needs a Yahoo-hosted proxy. Iain to decide: (A) add the thin proxy in Phase 2, (B) stay on SRP scraping for v1 and defer, or (C) push Search L7 for extension-direct access.
+- **Search API v3 / proxy decision — now explicitly Phase 5 (final phase), not blocking Phases 2-4.** Search API v3 exists (see `SEARCH_API.md`) but needs a Yahoo-hosted proxy. Iain to decide: (A) add the thin proxy, (B) stay on SRP scraping for v1 and defer, or (C) push Search L7 for extension-direct access. Bundled with the Curtis Holland conversation below.
 - **Scout fix path — RESOLVED via iframe embed.** API replay and MAIN-world both failed (Envoy 403). The shipping approach is embedding Scout's real page (working, v0.1.12). Outreach to Scout/sidekick is now optional (courtesy + potential future API), not a blocker.
-- **Homepage 3.1.4 coexistence & migration** — still open; needs the Curtis Holland conversation before v1.0 (clean replacement vs. ship-alongside-and-prompt).
-- **Homepage 3.1.4 coexistence & migration** — clean replacement (coordinate with Curtis Holland's team to sunset 3.1.4) vs. ship independently and prompt users. Needs Curtis conversation before v1.0.
-- **Yahoo attribution header** — Homepage 3.1.4 sends a DNR-injected header on main-frame requests to `*.yahoo.com` that identifies the extension to Yahoo backends. Do we need an equivalent? Ask Curtis.
-- **Chrome Web Store review** — `<all_urls>` + `chrome_url_overrides.newtab` + `declarativeNetRequestWithHostAccess` is a permission profile that draws scrutiny; expect 2–3 weeks. Internal enterprise-policy distribution as a beta channel would be faster.
+- **Homepage 3.1.4 coexistence & migration** — still open; needs the Curtis Holland conversation before v1.0 (clean replacement vs. ship-alongside-and-prompt). Bundled into Phase 5.
+- **Yahoo attribution header** — Homepage 3.1.4 sends a DNR-injected header on main-frame requests to `*.yahoo.com` that identifies the extension to Yahoo backends. Do we need an equivalent? Ask Curtis (Phase 5).
+- **Chrome Web Store review** — `<all_urls>` + `declarativeNetRequestWithHostAccess` is a permission profile that draws scrutiny; expect 2–3 weeks. Internal enterprise-policy distribution as a beta channel would be faster. (No longer includes `chrome_url_overrides.newtab` — Phase 2 enriches the side panel instead of overriding New Tab.)
 - **Property tile latency & CORS from a Chrome extension context** — Lens's direct Yahoo API calls (`query2.finance.yahoo.com/v7/quote`, `graphite.sports.yahoo.com/v1/query`, `ncp-gw-frontpage.media.yahoo.com/api/v1/gql`) worked from its FastAPI backend. Confirm they work from the service worker before committing to them in Phase 1.
 - **Scout traffic volume** — Scout is Yahoo-run; heavy extension-driven Scout usage may raise flags with the Scout team. Discuss in Phase 4 outreach.
 
