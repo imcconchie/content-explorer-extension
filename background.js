@@ -195,6 +195,10 @@ async function fetchWebSearch(query, signal) {
         "Accept": "text/html,application/xhtml+xml",
         "Accept-Language": "en-US,en;q=0.9",
       },
+      // Public SRP, no auth needed — see fetchYahooTrending for why this
+      // matters (a large yahoo.com cookie jar can trip the edge's header
+      // size limit and return a 400).
+      credentials: "omit",
       signal,
     });
     const html = await response.text();
@@ -216,6 +220,10 @@ async function fetchNewsSearch(query, signal) {
         "Accept": "text/html,application/xhtml+xml",
         "Accept-Language": "en-US,en;q=0.9",
       },
+      // Public SRP, no auth needed — see fetchYahooTrending for why this
+      // matters (a large yahoo.com cookie jar can trip the edge's header
+      // size limit and return a 400).
+      credentials: "omit",
       signal,
     });
     const html = await response.text();
@@ -1090,6 +1098,11 @@ async function fetchYahooTrending() {
         "Accept": "text/html,application/xhtml+xml",
         "Accept-Language": "en-US,en;q=0.9",
       },
+      // Public page, no auth needed — an active/heavy yahoo.com user's
+      // accumulated cookie jar can push this request's headers past the
+      // edge's size limit ("400 Request Header Or Cookie Too Large").
+      // Anonymous request sidesteps that entirely.
+      credentials: "omit",
     }, 10000);
     const html = await response.text();
     const items = parseYahooTrending(html);
