@@ -158,7 +158,10 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
       ...options,
       signal: combinedSignal,
     });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      const body = await response.text().catch(() => "");
+      throw new Error(`HTTP ${response.status}: ${body.slice(0, 300)}`);
+    }
     return response;
   } finally {
     clearTimeout(timer);
@@ -1372,7 +1375,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === "fetchTrending") {
     fetchYahooTrending()
       .then((results) => sendResponse({ results }))
-      .catch(() => sendResponse({ results: [] }));
+      .catch((err) => {
+        console.error("fetchYahooTrending failed", err);
+        sendResponse({ results: [] });
+      });
     return true;
   }
 
