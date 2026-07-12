@@ -1106,10 +1106,7 @@ async function fetchYahooTrending() {
     }, 10000);
     const html = await response.text();
     const items = parseYahooTrending(html);
-    // Wider pool than the News tab's own top-10 display so the Sports/Finance
-    // tabs (see showTrendingFallback) have enough same-category items left
-    // to fill their own 5-article lists without re-fetching.
-    const data = items.slice(0, 20);
+    const data = items.slice(0, 10);
     cacheSet(searchCache, cacheKey, { data, at: Date.now() });
     return data;
   });
@@ -1218,13 +1215,19 @@ function parseYahooTrending(html) {
   return cleaned;
 }
 
-// --- Trending stocks (new-tab card) ---
+// --- Trending stocks + finance news (Finance tab) ---
 // Yahoo Finance's own "trending tickers" list — a public, anonymous, no-crumb
 // endpoint (unlike the quote/search APIs) that just returns symbols; we run
 // those through the existing ydFinanceQuote for full shaped quote data so
-// the new-tab card can reuse renderFinanceTile as-is.
-async function fetchTrendingStocks() {
-  const cacheKey = "trending:stocks";
+// the Finance tab can reuse renderFinanceCompactRow as-is. The Finance tab's
+// article list is a REAL Finance API search (ydFinanceNewsSearch, the same
+// one the per-article Finance tile uses for its headlines) run per trending
+// symbol, not a filter over the Y100 general-trending feed — Yahoo doesn't
+// expose a no-query "trending finance headlines" feed the way Sports does
+// (see fetchTrendingSportsNews), so per-symbol search is the closest real
+// equivalent.
+async function fetchTrendingFinance() {
+  const cacheKey = "trending:finance";
   const cached = cacheGet(searchCache, cacheKey);
   if (cached) return cached.data;
 
@@ -1237,19 +1240,45 @@ async function fetchTrendingStocks() {
       const json = await r.json();
       symbols = (json?.finance?.result?.[0]?.quotes || []).map((q) => q.symbol).filter(Boolean);
     } catch (e) {
-      console.error("fetchTrendingStocks: trending symbols fetch failed", e);
-      return [];
+      console.error("fetchTrendingFinance: trending symbols fetch failed", e);
+      return { stocks: [], news: [] };
     }
-    if (!symbols.length) return [];
+    if (!symbols.length) return { stocks: [], news: [] };
 
     const quotes = await ydFinanceQuote(symbols.slice(0, 6));
-    const data = symbols
+    const stocks = symbols
       .map((sym) => quotes[sym])
       .filter((q) => q && q.price != null)
       .slice(0, 3);
+
+    const newsLists = await Promise.all(
+      stocks.map((q) => ydFinanceNewsSearch(q.name || q.symbol, 3).catch(() => []))
+    );
+    const seen = new Set();
+    const news = [];
+    for (const list of newsLists) {
+      for (const n of list) {
+        if (!n.url || seen.has(n.url)) continue;
+        seen.add(n.url);
+        news.push({ title: n.title, url: n.url, source: n.publisher || "", viaYahoo: /\byahoo\.com\b/i.test(n.url) });
+        if (news.length >= 5) break;
+      }
+      if (news.length >= 5) break;
+    }
+
+    const data = { stocks, news };
     cacheSet(searchCache, cacheKey, { data });
     return data;
   });
+}
+
+// --- Trending sports news (Sports tab) ---
+// Yahoo's real cross-sport editorial trending feed (same one the per-article
+// Sports tile's "Trending in Sports" accordion uses) — a genuine Sports API,
+// not a filter over the Y100 general-trending feed.
+async function fetchTrendingSportsNews() {
+  const items = await ydSportsTrending();
+  return items.slice(0, 5).map((it) => ({ title: it.title, url: it.url, viaYahoo: true }));
 }
 
 // --- Trending sports games (new-tab card) ---
@@ -1461,23 +1490,31 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return true;
   }
 
-  // New-tab/start-page dashboard — trending news, stocks, and sports games,
-  // fetched in parallel so the side panel gets everything in one round trip.
-  // Each source fails independently (Promise.allSettled) so e.g. a Finance
-  // hiccup doesn't blank out the news card too.
+  // New-tab/start-page dashboard — News tab uses the general Y100 trending
+  // feed; Sports and Finance tabs each run their OWN dedicated API search
+  // (ydSportsTrending / ydFinanceNewsSearch) rather than filtering the Y100
+  // feed by category, so their article lists come from the same vertical
+  // APIs the rest of the app already trusts. All fetched in parallel — each
+  // source fails independently (Promise.allSettled) so e.g. a Finance
+  // hiccup doesn't blank out the News tab too.
   if (request.action === "fetchTrending") {
     Promise.allSettled([
       fetchYahooTrending(),
-      fetchTrendingStocks(),
+      fetchTrendingFinance(),
       fetchTrendingSportsGames(),
-    ]).then(([news, stocks, games]) => {
+      fetchTrendingSportsNews(),
+    ]).then(([news, finance, games, sportsNews]) => {
       if (news.status === "rejected") console.error("fetchYahooTrending failed", news.reason);
-      if (stocks.status === "rejected") console.error("fetchTrendingStocks failed", stocks.reason);
+      if (finance.status === "rejected") console.error("fetchTrendingFinance failed", finance.reason);
       if (games.status === "rejected") console.error("fetchTrendingSportsGames failed", games.reason);
+      if (sportsNews.status === "rejected") console.error("fetchTrendingSportsNews failed", sportsNews.reason);
+      const financeVal = finance.status === "fulfilled" ? finance.value : { stocks: [], news: [] };
       sendResponse({
         results: news.status === "fulfilled" ? news.value : [],
-        stocks: stocks.status === "fulfilled" ? stocks.value : [],
+        stocks: financeVal.stocks,
+        financeNews: financeVal.news,
         games: games.status === "fulfilled" ? games.value : [],
+        sportsNews: sportsNews.status === "fulfilled" ? sportsNews.value : [],
       });
     });
     return true;

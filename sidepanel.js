@@ -1773,7 +1773,9 @@ function showTrendingFallback(thisInit) {
   newsSection.innerHTML = `<h3>Top 10 Trending${headerLink}</h3>`;
   panels.news.appendChild(newsSection);
 
-  // Sports tab: game highlights, then up to 5 trending Sports-category articles.
+  // Sports tab: game highlights, then up to 5 articles from the Sports API's
+  // own trending/editorial feed (fetchTrendingSportsNews) — a dedicated
+  // search, not a filter over the News tab's Y100 feed.
   const gamesTiles = document.createElement("div");
   gamesTiles.className = "trending-games-tiles";
   panels.sports.appendChild(gamesTiles);
@@ -1781,9 +1783,11 @@ function showTrendingFallback(thisInit) {
   sportsArticles.className = "results trending-tab-articles";
   panels.sports.appendChild(sportsArticles);
 
-  // Finance tab: top 3 stocks as a compact list, then up to 5 trending
-  // Business-category articles. Deliberately no range/market-cap/link here —
-  // just symbol, price, trend (see renderFinanceCompactRow).
+  // Finance tab: top 3 stocks as a compact list (deliberately no
+  // range/market-cap/link — just symbol, price, trend, see
+  // renderFinanceCompactRow), then up to 5 articles from the Finance API's
+  // own per-symbol news search (fetchTrendingFinance) — a dedicated search,
+  // not a filter over the News tab's Y100 feed.
   const stocksList = document.createElement("div");
   stocksList.className = "trending-stocks-list";
   panels.finance.appendChild(stocksList);
@@ -1800,8 +1804,11 @@ function showTrendingFallback(thisInit) {
     const results = response?.results || [];
     const stocks = response?.stocks || [];
     const games = response?.games || [];
+    const sportsNews = response?.sportsNews || [];
+    const financeNews = response?.financeNews || [];
 
-    // --- News tab ---
+    // --- News tab --- (real thumbnails come straight from the Y100 payload
+    // — see parseYahooTrending — so no enrichment pass needed here)
     if (results.length === 0) {
       const empty = document.createElement("div");
       empty.className = "status empty";
@@ -1813,9 +1820,8 @@ function showTrendingFallback(thisInit) {
 
     // --- Sports tab ---
     for (const g of games) gamesTiles.appendChild(renderSportsTile(g));
-    const sportsItems = results.filter((r) => r.category === "Sports").slice(0, 5);
-    for (const r of sportsItems) sportsArticles.appendChild(buildResultCard(r, false));
-    if (!games.length && !sportsItems.length) {
+    for (const r of sportsNews) sportsArticles.appendChild(buildResultCard(r, false));
+    if (!games.length && !sportsNews.length) {
       const empty = document.createElement("div");
       empty.className = "status empty";
       empty.innerHTML = `<span>Nothing trending in Sports right now.</span>`;
@@ -1824,17 +1830,18 @@ function showTrendingFallback(thisInit) {
 
     // --- Finance tab ---
     for (const fin of stocks) stocksList.appendChild(renderFinanceCompactRow(fin));
-    const financeItems = results.filter((r) => r.category === "Business").slice(0, 5);
-    for (const r of financeItems) financeArticles.appendChild(buildResultCard(r, false));
-    if (!stocks.length && !financeItems.length) {
+    for (const r of financeNews) financeArticles.appendChild(buildResultCard(r, false));
+    if (!stocks.length && !financeNews.length) {
       const empty = document.createElement("div");
       empty.className = "status empty";
       empty.innerHTML = `<span>Nothing trending in Finance right now.</span>`;
       panels.finance.appendChild(empty);
     }
 
-    // Real thumbnails now come straight from the trending payload (see
-    // parseYahooTrending) — no per-card enrichment needed.
+    // Sports/Finance article cards (unlike the News tab's) have no baked-in
+    // thumbnail, so trigger the same CaaS/NCP enrichment pass the normal
+    // article flow uses to fill in real ones + comment counts.
+    if (sportsNews.length || financeNews.length) scheduleEnrichment();
   });
 
   // Generic home-mode search bar — links to main search/scout pages without query
