@@ -1106,7 +1106,10 @@ async function fetchYahooTrending() {
     }, 10000);
     const html = await response.text();
     const items = parseYahooTrending(html);
-    const data = items.slice(0, 10);
+    // Wider pool than the News tab's own top-10 display so the Sports/Finance
+    // tabs (see showTrendingFallback) have enough same-category items left
+    // to fill their own 5-article lists without re-fetching.
+    const data = items.slice(0, 20);
     cacheSet(searchCache, cacheKey, { data, at: Date.now() });
     return data;
   });

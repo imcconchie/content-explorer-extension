@@ -260,8 +260,36 @@
     #property-tiles { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
     #property-tiles:empty { display: none; }
 
-    /* --- New-tab dashboard trending cards (Phase 2) --- */
-    .trending-stocks-tiles, .trending-games-tiles { display: flex; flex-direction: column; gap: 8px; }
+    /* --- New-tab dashboard: News/Sports/Finance segmented tabs (Phase 2) --- */
+    .trending-tabs { display: flex; gap: 2px; background: var(--color-bg-muted); border-radius: 8px; padding: 2px; margin-top: 14px; }
+    .trending-tab {
+      flex: 1; font-family: inherit; font-size: 13px; font-weight: 600;
+      padding: 7px 0; border: none; border-radius: 6px; background: transparent;
+      color: var(--color-text-secondary); cursor: pointer;
+      transition: color 0.24s cubic-bezier(0.2, 0, 0, 1), background 0.24s cubic-bezier(0.2, 0, 0, 1);
+    }
+    .trending-tab:hover { color: var(--color-text-primary); }
+    .trending-tab.active {
+      background: var(--color-segmented-active-bg);
+      box-shadow: var(--shadow-segmented-active);
+      color: var(--color-accent);
+    }
+    .trending-panel { margin-top: 12px; }
+    .trending-tab-articles { margin-top: 14px; }
+    .trending-games-tiles, .trending-stocks-list { display: flex; flex-direction: column; gap: 8px; }
+
+    .pt-finance-row {
+      display: flex; align-items: center; gap: 10px;
+      background: var(--color-bg-surface); border: 1px solid var(--color-border);
+      border-radius: 10px; padding: 10px 12px;
+    }
+    .pt-finance-row-left { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+    .pt-finance-row-ticker { font-size: 13px; font-weight: 700; color: var(--color-text-primary); }
+    .pt-finance-row-name { font-size: 11px; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pt-finance-row-price { font-size: 13px; font-weight: 700; color: var(--color-text-primary); white-space: nowrap; }
+    .pt-finance-row-change { font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .pt-finance-row-change.pt-up { color: #00873c; }
+    .pt-finance-row-change.pt-down { color: #d5000b; }
     .pt-tile {
       background: var(--color-bg-surface);
       border: 1px solid var(--color-border);

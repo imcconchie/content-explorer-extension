@@ -1726,31 +1726,70 @@ function showTrendingFallback(thisInit) {
     });
   } catch {}
 
-  // Trending Stocks card
-  const stocksSection = document.createElement("div");
-  stocksSection.className = "results trending-stocks";
-  stocksSection.innerHTML = `<h3>Trending Stocks</h3>`;
-  const stocksTiles = document.createElement("div");
-  stocksTiles.className = "trending-stocks-tiles";
-  stocksSection.appendChild(stocksTiles);
+  // News / Sports / Finance segmented control — collapses what used to be
+  // three permanently-stacked cards (a lot of scroll for one screen) into
+  // one paginated area. All three tabs' content is fetched together and
+  // rendered up front; switching tabs is just a visibility toggle, no
+  // re-fetch. News is the default tab.
+  const tabBar = document.createElement("div");
+  tabBar.className = "trending-tabs";
+  const TAB_DEFS = [
+    { key: "news", label: "News" },
+    { key: "sports", label: "Sports" },
+    { key: "finance", label: "Finance" },
+  ];
+  const tabButtons = {};
+  for (const { key, label } of TAB_DEFS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "trending-tab" + (key === "news" ? " active" : "");
+    btn.textContent = label;
+    btn.addEventListener("click", () => selectTrendingTab(key));
+    tabBar.appendChild(btn);
+    tabButtons[key] = btn;
+  }
+  contentEl.appendChild(tabBar);
 
-  // Trending Sports card
-  const gamesSection = document.createElement("div");
-  gamesSection.className = "results trending-games";
-  gamesSection.innerHTML = `<h3>Trending in Sports</h3>`;
-  const gamesTiles = document.createElement("div");
-  gamesTiles.className = "trending-games-tiles";
-  gamesSection.appendChild(gamesTiles);
+  const panels = {};
+  for (const { key } of TAB_DEFS) {
+    const panel = document.createElement("div");
+    panel.className = "trending-panel";
+    if (key !== "news") panel.hidden = true;
+    contentEl.appendChild(panel);
+    panels[key] = panel;
+  }
 
-  // Trending News card
+  function selectTrendingTab(key) {
+    for (const k of Object.keys(panels)) {
+      panels[k].hidden = k !== key;
+      tabButtons[k].classList.toggle("active", k === key);
+    }
+  }
+
+  // News tab: the general Top 10 Trending list (Y100), unfiltered.
   const newsSection = document.createElement("div");
   newsSection.className = "results";
   const headerLink = `<a class="trending-link" href="https://www.yahoo.com/trending/?fr=konchYSG&fr2=konchYSGP" target="_blank" rel="noopener">See the full list</a>`;
   newsSection.innerHTML = `<h3>Top 10 Trending${headerLink}</h3>`;
+  panels.news.appendChild(newsSection);
 
-  contentEl.appendChild(stocksSection);
-  contentEl.appendChild(gamesSection);
-  contentEl.appendChild(newsSection);
+  // Sports tab: game highlights, then up to 5 trending Sports-category articles.
+  const gamesTiles = document.createElement("div");
+  gamesTiles.className = "trending-games-tiles";
+  panels.sports.appendChild(gamesTiles);
+  const sportsArticles = document.createElement("div");
+  sportsArticles.className = "results trending-tab-articles";
+  panels.sports.appendChild(sportsArticles);
+
+  // Finance tab: top 3 stocks as a compact list, then up to 5 trending
+  // Business-category articles. Deliberately no range/market-cap/link here —
+  // just symbol, price, trend (see renderFinanceCompactRow).
+  const stocksList = document.createElement("div");
+  stocksList.className = "trending-stocks-list";
+  panels.finance.appendChild(stocksList);
+  const financeArticles = document.createElement("div");
+  financeArticles.className = "results trending-tab-articles";
+  panels.finance.appendChild(financeArticles);
 
   appendLoading("Loading trending...");
 
@@ -1758,33 +1797,44 @@ function showTrendingFallback(thisInit) {
     if (thisInit !== initId) return;
     removeLoading();
 
-    const stocks = response?.stocks || [];
-    if (stocks.length) {
-      for (const fin of stocks) stocksTiles.appendChild(renderFinanceTile(fin));
-    } else {
-      stocksSection.remove();
-    }
-
-    const games = response?.games || [];
-    if (games.length) {
-      for (const g of games) gamesTiles.appendChild(renderSportsTile(g));
-    } else {
-      gamesSection.remove();
-    }
-
     const results = response?.results || [];
+    const stocks = response?.stocks || [];
+    const games = response?.games || [];
+
+    // --- News tab ---
     if (results.length === 0) {
       const empty = document.createElement("div");
       empty.className = "status empty";
       empty.innerHTML = `<span>Couldn't load trending right now.</span>`;
       newsSection.appendChild(empty);
     } else {
-      for (const r of results) newsSection.appendChild(buildResultCard(r, false));
+      for (const r of results.slice(0, 10)) newsSection.appendChild(buildResultCard(r, false));
+    }
+
+    // --- Sports tab ---
+    for (const g of games) gamesTiles.appendChild(renderSportsTile(g));
+    const sportsItems = results.filter((r) => r.category === "Sports").slice(0, 5);
+    for (const r of sportsItems) sportsArticles.appendChild(buildResultCard(r, false));
+    if (!games.length && !sportsItems.length) {
+      const empty = document.createElement("div");
+      empty.className = "status empty";
+      empty.innerHTML = `<span>Nothing trending in Sports right now.</span>`;
+      panels.sports.appendChild(empty);
+    }
+
+    // --- Finance tab ---
+    for (const fin of stocks) stocksList.appendChild(renderFinanceCompactRow(fin));
+    const financeItems = results.filter((r) => r.category === "Business").slice(0, 5);
+    for (const r of financeItems) financeArticles.appendChild(buildResultCard(r, false));
+    if (!stocks.length && !financeItems.length) {
+      const empty = document.createElement("div");
+      empty.className = "status empty";
+      empty.innerHTML = `<span>Nothing trending in Finance right now.</span>`;
+      panels.finance.appendChild(empty);
     }
 
     // Real thumbnails now come straight from the trending payload (see
-    // parseYahooTrending) — no per-card enrichment needed for the news
-    // list. Trending Stocks/Sports tiles are self-contained too.
+    // parseYahooTrending) — no per-card enrichment needed.
   });
 
   // Generic home-mode search bar — links to main search/scout pages without query
