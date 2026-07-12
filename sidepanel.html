@@ -100,6 +100,11 @@
       --shadow-input: 0 2px 6px rgba(0, 0, 0, 0.06);
       --shadow-toggle-knob: 0 1px 2px rgba(0, 0, 0, 0.20);
       --shadow-segmented-active: 0 1px 2px rgba(0, 0, 0, 0.06);
+      /* Yahoo OS Tabs spec (secondary variant) — inset shadow on the TRACK
+         itself (not the active pill), giving the control a "carved in"
+         separation from the surrounding page. Without it the track's flat
+         background color alone reads as low-contrast/washed-in. */
+      --shadow-segmented-track: inset 0 1px 4px 0 rgba(26, 25, 25, 0.10), inset 0 1px 2px 0 rgba(26, 25, 25, 0.10);
       /* Hard 3px line-shadow under pill controls (e.g. bottom search pill). */
       --shadow-pill: 0 3px 0 0 #1d1d1f;
 
@@ -197,6 +202,7 @@
       --shadow-input: 0 2px 6px rgba(0, 0, 0, 0.30);
       --shadow-toggle-knob: 0 1px 2px rgba(0, 0, 0, 0.40);
       --shadow-segmented-active: 0 1px 2px rgba(0, 0, 0, 0.30);
+      --shadow-segmented-track: inset 0 1px 4px 0 rgba(0, 0, 0, 0.22), inset 0 1px 2px 0 rgba(0, 0, 0, 0.18);
       /* Same hard line-shadow style as light, but stays dark in dark mode
          (light mode used --color-border-strong which inverts to near-white). */
       --shadow-pill: 0 3px 0 0 rgba(0, 0, 0, 0.6);
@@ -261,7 +267,7 @@
     #property-tiles:empty { display: none; }
 
     /* --- New-tab dashboard: News/Sports/Finance segmented tabs (Phase 2) --- */
-    .trending-tabs { display: flex; gap: 2px; background: var(--color-bg-muted); border-radius: 8px; padding: 2px; margin-top: 14px; }
+    .trending-tabs { display: flex; gap: 2px; background: var(--color-bg-muted); border: 1px solid var(--color-border); box-shadow: var(--shadow-segmented-track); border-radius: 8px; padding: 2px; margin-top: 14px; }
     .trending-tab {
       flex: 1; font-family: inherit; font-size: 13px; font-weight: 600;
       padding: 7px 0; border: none; border-radius: 6px; background: transparent;
@@ -365,7 +371,7 @@
        when the article is league-only. */
     .pt-league-games-head { display: flex; align-items: center; gap: 10px; }
     .pt-league-games-head .pt-league-icon { width: 20px; height: 20px; }
-    .pt-league-tabs { display: flex; gap: 2px; background: var(--color-bg-muted); border-radius: 8px; padding: 2px; flex: 1; max-width: 200px; }
+    .pt-league-tabs { display: flex; gap: 2px; background: var(--color-bg-muted); border: 1px solid var(--color-border); box-shadow: var(--shadow-segmented-track); border-radius: 8px; padding: 2px; flex: 1; max-width: 200px; }
     .pt-league-tab-btn {
       flex: 1; font-family: inherit; font-size: 12px; font-weight: 600;
       padding: 5px 0; border: none; border-radius: 6px; background: transparent;
@@ -2162,6 +2168,8 @@
     .segmented {
       display: flex;
       background: var(--color-bg-muted);
+      border: 1px solid var(--color-border);
+      box-shadow: var(--shadow-segmented-track);
       border-radius: 8px;
       padding: 2px;
       gap: 2px;
