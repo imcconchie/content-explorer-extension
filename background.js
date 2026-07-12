@@ -1112,93 +1112,162 @@ async function fetchYahooTrending() {
   });
 }
 
-function parseYahooTrending(html) {
-  // Yahoo's trending page is a Next.js app. Each trending item is wrapped in a
-  // <div id="storyline-<uuid>"> container with its ranking in data-ylk "cpos:N".
-  // We split on those boundaries (DOM order matches cpos 1..N), then per chunk
-  // extract the headline anchor (elm:hdln), the first yimg thumbnail, and derive
-  // a "Yahoo {Section}" source label from the URL path. Everything we render
-  // comes from the one trending-page fetch — no per-card enrichment needed.
-  const items = [];
-  const seen = new Set();
-
-  // Segment HTML by storyline container boundaries
-  const boundaryRegex = /id="storyline-[a-f0-9-]+"/gi;
-  const boundaries = [];
-  let bm;
-  while ((bm = boundaryRegex.exec(html)) !== null) {
-    boundaries.push(bm.index);
-    if (boundaries.length >= 25) break; // ample for top 10 even if a couple fail to parse
-  }
-  if (boundaries.length === 0) return items;
-  boundaries.push(html.length);
-
-  for (let i = 0; i < boundaries.length - 1 && items.length < 10; i++) {
-    const chunk = html.slice(boundaries[i], boundaries[i + 1]);
-
-    // Main headline anchor: <a data-ylk="cpos:N;elm:hdln..." ... href="..."> ...<h2>Title</h2>... </a>
-    // Non-greedy match to the first </a> — the hdln anchor itself has no nested anchors.
-    const hdlnMatch = chunk.match(
-      /<a[^>]+data-ylk="cpos:(\d+);elm:hdln[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i
-    );
-    if (!hdlnMatch) continue;
-    const [, , rawHref, innerHtml] = hdlnMatch;
-
-    // Yahoo interleaves "Ask Scout about X" chat prompts among real headlines,
-    // using the identical cpos/elm:hdln/<h2> markup — skip them, they're not
-    // articles and have no real thumbnail to enrich.
-    if (/^https?:\/\/scout\.yahoo\.com\//i.test(rawHref)) continue;
-
-    // Title from <h2> inside the anchor
-    const titleMatch = innerHtml.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i);
-    if (!titleMatch) continue;
-    const title = decodeHtmlEntities(
-      titleMatch[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim()
-    );
-    if (!title || title.length < 10 || title.length > 240) continue;
-
-    // Resolve URL + dedupe
-    let url;
-    try {
-      url = new URL(rawHref, "https://www.yahoo.com").toString();
-    } catch { continue; }
-    let canonical;
-    try {
-      const u = new URL(url);
-      u.hash = "";
-      for (const p of ["ncid","guccounter","guce_referrer","guce_referrer_sig","soc_src","soc_trk","fr","fr2"]) {
-        u.searchParams.delete(p);
-      }
-      canonical = u.toString();
-    } catch { canonical = url; }
-    if (seen.has(canonical)) continue;
-    seen.add(canonical);
-
-    // First Yahoo image-service thumbnail (optional — top-ranked items sometimes lack one)
-    const thumbMatch = chunk.match(/<img[^>]+src="(https:\/\/s\.yimg\.com\/lo\/mysterio\/[^"]+)"/i);
-    const thumbnail = thumbMatch ? thumbMatch[1] : null;
-
-    // Derive source label from URL path: /finance/... → "Yahoo Finance", etc.
-    let source = "Yahoo";
-    const sectionMatch = canonical.match(/yahoo\.com\/(news|finance|sports|entertainment|lifestyle|tech|video)\//i);
-    if (sectionMatch) {
-      const section = sectionMatch[1].toLowerCase();
-      const labelMap = {
-        news: "Yahoo News",
-        finance: "Yahoo Finance",
-        sports: "Yahoo Sports",
-        entertainment: "Yahoo Entertainment",
-        lifestyle: "Yahoo Lifestyle",
-        tech: "Yahoo Tech",
-        video: "Yahoo Video",
-      };
-      source = labelMap[section] || "Yahoo";
+// Yahoo's trending page is a Next.js App Router app: the visible DOM markup
+// (storyline containers, cpos/elm:hdln anchors) is being A/B tested between
+// two incompatible layouts — a classic direct-link headline, and a newer
+// "story cluster" button that has no article href in the static HTML at all
+// (its sources load client-side on click). Scraping the rendered DOM is
+// fragile against both that A/B swap and Yahoo's interleaved "Ask Scout
+// about X" chat prompts (which reuse the exact same headline markup).
+//
+// Instead, parse the React Server Component payload the page embeds to
+// hydrate itself (`self.__next_f.push([id, "<chunk>"])` calls in a trailing
+// <script>) — this carries the real structured topic data (headline, url,
+// categoryGroup, rank, thumbnail) identically regardless of which DOM
+// variant renders, since both variants hydrate from the same payload.
+function _ytFindMatchingParenSafe(s, openIdx) {
+  let depth = 0;
+  let inString = false;
+  let quoteChar = null;
+  for (let i = openIdx; i < s.length; i++) {
+    const c = s[i];
+    if (inString) {
+      if (c === "\\") { i++; continue; }
+      if (c === quoteChar) inString = false;
+      continue;
     }
-
-    items.push({ url: canonical, title, thumbnail, source, viaYahoo: true });
+    if (c === '"' || c === "'") { inString = true; quoteChar = c; continue; }
+    if (c === "(") depth++;
+    else if (c === ")") {
+      depth--;
+      if (depth === 0) return i;
+    }
   }
+  return -1;
+}
 
-  return items;
+function _ytExtractNextFPushArgs(html) {
+  const marker = "self.__next_f.push(";
+  const results = [];
+  let idx = 0;
+  while ((idx = html.indexOf(marker, idx)) !== -1) {
+    const openParen = idx + marker.length - 1;
+    const closeParen = _ytFindMatchingParenSafe(html, openParen);
+    if (closeParen === -1) break;
+    const argText = html.slice(openParen + 1, closeParen);
+    try { results.push(JSON.parse(argText)); } catch (e) { /* not this chunk's shape, skip */ }
+    idx = closeParen;
+  }
+  return results;
+}
+
+// Recursively finds "topic" objects (categoryGroup + articles[]) anywhere in
+// a parsed RSC chunk's React-element tree and flattens their real "story"
+// articles into a plain list, deduped by URL.
+function _ytWalkTrendingTopics(node, out, seen) {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    for (const item of node) _ytWalkTrendingTopics(item, out, seen);
+    return;
+  }
+  if (Array.isArray(node.articles) && typeof node.categoryGroup === "string") {
+    for (const art of node.articles) {
+      if (art && art.type === "story" && typeof art.url === "string" && !seen.has(art.url)) {
+        seen.add(art.url);
+        out.push({
+          url: art.url,
+          title: art.headline || node.topicLabel || "",
+          thumbnail: art.thumbnail?.originalUrl || art.thumbnail?.resolutions?.[0]?.url || null,
+          category: node.categoryGroup,
+          rank: typeof node.rank === "number" ? node.rank : null,
+          source: "Yahoo " + node.categoryGroup,
+          viaYahoo: true,
+        });
+      }
+    }
+  }
+  for (const key of Object.keys(node)) _ytWalkTrendingTopics(node[key], out, seen);
+}
+
+function parseYahooTrending(html) {
+  const pushArgs = _ytExtractNextFPushArgs(html);
+  const out = [];
+  const seen = new Set();
+  for (const arg of pushArgs) {
+    if (!Array.isArray(arg) || typeof arg[1] !== "string") continue;
+    const chunkStr = arg[1];
+    // Each RSC chunk is "<hex id>:<json>" — strip the id prefix.
+    const colonIdx = chunkStr.indexOf(":");
+    if (colonIdx === -1 || !/^[0-9a-f]+$/i.test(chunkStr.slice(0, colonIdx))) continue;
+    let parsed;
+    try { parsed = JSON.parse(chunkStr.slice(colonIdx + 1)); } catch { continue; }
+    _ytWalkTrendingTopics(parsed, out, seen);
+  }
+  out.sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999));
+
+  // Title-decode + validate, same bar as before.
+  const cleaned = [];
+  for (const it of out) {
+    const title = decodeHtmlEntities(it.title).trim();
+    if (!title || title.length < 5 || title.length > 240) continue;
+    cleaned.push({ ...it, title });
+  }
+  return cleaned;
+}
+
+// --- Trending stocks (new-tab card) ---
+// Yahoo Finance's own "trending tickers" list — a public, anonymous, no-crumb
+// endpoint (unlike the quote/search APIs) that just returns symbols; we run
+// those through the existing ydFinanceQuote for full shaped quote data so
+// the new-tab card can reuse renderFinanceTile as-is.
+async function fetchTrendingStocks() {
+  const cacheKey = "trending:stocks";
+  const cached = cacheGet(searchCache, cacheKey);
+  if (cached) return cached.data;
+
+  return deduplicatedFetch(cacheKey, async () => {
+    let symbols = [];
+    try {
+      const r = await fetchWithTimeout("https://query1.finance.yahoo.com/v1/finance/trending/US", {
+        credentials: "omit",
+      }, 10000);
+      const json = await r.json();
+      symbols = (json?.finance?.result?.[0]?.quotes || []).map((q) => q.symbol).filter(Boolean);
+    } catch (e) {
+      console.error("fetchTrendingStocks: trending symbols fetch failed", e);
+      return [];
+    }
+    if (!symbols.length) return [];
+
+    const quotes = await ydFinanceQuote(symbols.slice(0, 6));
+    const data = symbols
+      .map((sym) => quotes[sym])
+      .filter((q) => q && q.price != null)
+      .slice(0, 3);
+    cacheSet(searchCache, cacheKey, { data });
+    return data;
+  });
+}
+
+// --- Trending sports games (new-tab card) ---
+// No current-article league to key off of here, so check a fixed priority
+// list of major leagues and use whichever has live games right now, falling
+// back to the first with any games at all (a league's offseason yields
+// none, which is fine — the card just omits itself, see loadTrendingCards).
+const NEW_TAB_TRENDING_LEAGUES = ["mlb", "nba", "nhl", "nfl"];
+
+async function fetchTrendingSportsGames() {
+  const perLeague = await Promise.all(
+    NEW_TAB_TRENDING_LEAGUES.map((league) =>
+      ydSportsTrendingGames(league)
+        .then((games) => ({ league, games }))
+        .catch(() => ({ league, games: [] }))
+    )
+  );
+  const withLive = perLeague.find((l) => l.games.some((g) => g.status === "live"));
+  const chosen = withLive || perLeague.find((l) => l.games.length);
+  if (!chosen) return [];
+  return chosen.games.slice(0, 3).map((g) => ({ ...g, league: chosen.league.toUpperCase() }));
 }
 
 // --- Side Panel setup ---
@@ -1389,14 +1458,25 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return true;
   }
 
-  // Yahoo Trending — fetches top trending articles for the start-page fallback.
+  // New-tab/start-page dashboard — trending news, stocks, and sports games,
+  // fetched in parallel so the side panel gets everything in one round trip.
+  // Each source fails independently (Promise.allSettled) so e.g. a Finance
+  // hiccup doesn't blank out the news card too.
   if (request.action === "fetchTrending") {
-    fetchYahooTrending()
-      .then((results) => sendResponse({ results }))
-      .catch((err) => {
-        console.error("fetchYahooTrending failed", err);
-        sendResponse({ results: [] });
+    Promise.allSettled([
+      fetchYahooTrending(),
+      fetchTrendingStocks(),
+      fetchTrendingSportsGames(),
+    ]).then(([news, stocks, games]) => {
+      if (news.status === "rejected") console.error("fetchYahooTrending failed", news.reason);
+      if (stocks.status === "rejected") console.error("fetchTrendingStocks failed", stocks.reason);
+      if (games.status === "rejected") console.error("fetchTrendingSportsGames failed", games.reason);
+      sendResponse({
+        results: news.status === "fulfilled" ? news.value : [],
+        stocks: stocks.status === "fulfilled" ? stocks.value : [],
+        games: games.status === "fulfilled" ? games.value : [],
       });
+    });
     return true;
   }
 

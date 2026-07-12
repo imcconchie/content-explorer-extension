@@ -1699,25 +1699,23 @@ function showStatus(type, text) {
 function showTrendingFallback(thisInit) {
   contentEl.innerHTML = "";
 
-  const card = document.createElement("div");
-  card.className = "feed-message-card compact";
-  card.innerHTML = `
+  // Scout card — its own card, not sharing space with any other content.
+  const scoutCard = document.createElement("div");
+  scoutCard.className = "feed-message-card compact";
+  scoutCard.innerHTML = `
     <p class="feed-message-text">We all have to start somewhere.</p>
-    <p class="feed-message-sub">Here's a real-time snapshot of what the internet is talking about. The Top 10 is below but visit the Y100 for everything else.</p>
+    <p class="feed-message-sub">Ask Scout anything, or see what's trending below.</p>
   `;
-  contentEl.appendChild(card);
-
-  // Prominent Scout entry point for this view (Phase 2 — new-tab/start-page
-  // experience) — same bar component as the article flow, just with no
-  // title/URL context, so it falls back to its generic prompt ("What's
-  // happening in the news?").
-  showScoutTopBar("", "", card);
+  contentEl.appendChild(scoutCard);
+  showScoutTopBar("", "", scoutCard);
 
   // Last-visited property (Finance/Sports) — re-fetches fresh live data
   // using the same inputs that produced a tile last time (see the caching
   // side-effect in loadPropertyTiles), so a stock price or game score shown
   // here is always current, never a stale snapshot. No-ops silently if
-  // there's no recent-enough cached visit.
+  // there's no recent-enough cached visit. Distinct from the trending-stocks/
+  // trending-games cards below: this one is about what YOU were just
+  // reading, not general market/sports buzz.
   try {
     chrome.storage.local.get(["lastVisitedProperty"], (result) => {
       if (thisInit !== initId) return;
@@ -1728,33 +1726,65 @@ function showTrendingFallback(thisInit) {
     });
   } catch {}
 
-  const section = document.createElement("div");
-  section.className = "results";
-  const headerLink = `<a class="trending-link" href="https://www.yahoo.com/trending/?fr=konchYSG&fr2=konchYSGP" target="_blank" rel="noopener">See the full list</a>`;
-  section.innerHTML = `<h3>Top 10 Trending${headerLink}</h3>`;
-  contentEl.appendChild(section);
+  // Trending Stocks card
+  const stocksSection = document.createElement("div");
+  stocksSection.className = "results trending-stocks";
+  stocksSection.innerHTML = `<h3>Trending Stocks</h3>`;
+  const stocksTiles = document.createElement("div");
+  stocksTiles.className = "trending-stocks-tiles";
+  stocksSection.appendChild(stocksTiles);
 
-  appendLoading("Loading trending articles...");
+  // Trending Sports card
+  const gamesSection = document.createElement("div");
+  gamesSection.className = "results trending-games";
+  gamesSection.innerHTML = `<h3>Trending in Sports</h3>`;
+  const gamesTiles = document.createElement("div");
+  gamesTiles.className = "trending-games-tiles";
+  gamesSection.appendChild(gamesTiles);
+
+  // Trending News card
+  const newsSection = document.createElement("div");
+  newsSection.className = "results";
+  const headerLink = `<a class="trending-link" href="https://www.yahoo.com/trending/?fr=konchYSG&fr2=konchYSGP" target="_blank" rel="noopener">See the full list</a>`;
+  newsSection.innerHTML = `<h3>Top 10 Trending${headerLink}</h3>`;
+
+  contentEl.appendChild(stocksSection);
+  contentEl.appendChild(gamesSection);
+  contentEl.appendChild(newsSection);
+
+  appendLoading("Loading trending...");
 
   chrome.runtime.sendMessage({ action: "fetchTrending" }, (response) => {
     if (thisInit !== initId) return;
     removeLoading();
+
+    const stocks = response?.stocks || [];
+    if (stocks.length) {
+      for (const fin of stocks) stocksTiles.appendChild(renderFinanceTile(fin));
+    } else {
+      stocksSection.remove();
+    }
+
+    const games = response?.games || [];
+    if (games.length) {
+      for (const g of games) gamesTiles.appendChild(renderSportsTile(g));
+    } else {
+      gamesSection.remove();
+    }
 
     const results = response?.results || [];
     if (results.length === 0) {
       const empty = document.createElement("div");
       empty.className = "status empty";
       empty.innerHTML = `<span>Couldn't load trending right now.</span>`;
-      section.appendChild(empty);
+      newsSection.appendChild(empty);
     } else {
-      for (const r of results) section.appendChild(buildResultCard(r, false));
+      for (const r of results) newsSection.appendChild(buildResultCard(r, false));
     }
 
-    // Yahoo's trending page no longer ships thumbnails for the top hero
-    // slots (cpos 1–5) — those storyline chunks contain no <img> at all.
-    // buildResultCard correctly sets data-thumb-url on cards without a
-    // baked-in thumbnail, so trigger the CaaS enrichment pass to fill them.
-    scheduleEnrichment();
+    // Real thumbnails now come straight from the trending payload (see
+    // parseYahooTrending) — no per-card enrichment needed for the news
+    // list. Trending Stocks/Sports tiles are self-contained too.
   });
 
   // Generic home-mode search bar — links to main search/scout pages without query
