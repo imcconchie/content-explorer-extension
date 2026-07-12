@@ -376,7 +376,13 @@
     .pt-league-tab-btn[aria-selected="true"] {
       background: var(--color-segmented-active-bg);
       box-shadow: var(--shadow-segmented-active);
-      color: var(--pt-accent, var(--color-accent));
+      /* Yahoo OS Tabs spec (secondary variant): active-trigger color is the
+         one semantic brand foreground token, not a per-tile accent — the
+         --pt-accent fallback here (e.g. blue for .pt-sports) was a
+         deviation, and at 3.56:1 on the dark active-bg it also failed
+         WCAG AA. --color-accent-text matches every other segmented
+         control in this file (6.14:1 dark / 13.29:1 light). */
+      color: var(--color-accent-text);
     }
     .pt-league-panel { margin-top: 12px; }
     .pt-league-panel-empty { font-size: 13px; color: var(--color-text-secondary); }
