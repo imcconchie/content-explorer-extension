@@ -1144,6 +1144,11 @@ function parseYahooTrending(html) {
     if (!hdlnMatch) continue;
     const [, , rawHref, innerHtml] = hdlnMatch;
 
+    // Yahoo interleaves "Ask Scout about X" chat prompts among real headlines,
+    // using the identical cpos/elm:hdln/<h2> markup — skip them, they're not
+    // articles and have no real thumbnail to enrich.
+    if (/^https?:\/\/scout\.yahoo\.com\//i.test(rawHref)) continue;
+
     // Title from <h2> inside the anchor
     const titleMatch = innerHtml.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i);
     if (!titleMatch) continue;
