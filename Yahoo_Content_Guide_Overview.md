@@ -338,6 +338,7 @@ Search and Scout analytics teams can filter by `fr=konchYSG` to monitor extensio
 - **UUID extraction** — Relies on specific patterns in Yahoo article HTML. Template changes across Yahoo verticals could silently break UUID discovery.
 - **Twitter syndication API** — The `cdn.syndication.twimg.com/tweet-result` endpoint is undocumented and could change or require authentication at any time.
 - **Scout URL parameters** — The `?q=` parameter for pre-filling Scout queries was discovered through network inspection, not official documentation. Scout UI changes could break this integration.
+- **New-tab dashboard's Finance tab has no real "trending finance news" source.** Sports has a genuine no-query editorial trending feed (`ydSportsTrending`); Finance doesn't — Yahoo exposes no equivalent. The Finance tab's article list is built by running `ydFinanceNewsSearch` per currently-trending stock symbol instead, so it reads as news about the 3 trending tickers rather than broad market news. Works as a stand-in; revisit if a real trending-finance-news source turns up (or reconsider the tab's framing) — full rework tracked for the Phase 4 overview pass.
 
 ### Permissions Scope
 
