@@ -18,6 +18,7 @@ const SCOUT_SETTINGS_DEFAULTS = {
   answerFollowUpInline: false,
   theme: "system", // 'light' | 'dark' | 'system'
   scoutDisplay: "scrape", // 'scrape' (native render) | 'frame' (Scout UI in iframe)
+  showPaywallBadge: false, // Article-card Paywall/Limited/Free badge — opt-in, off by default
 };
 const scoutSettings = { ...SCOUT_SETTINGS_DEFAULTS };
 
@@ -63,6 +64,8 @@ function applyScoutSettingsToUi() {
   if (r) r.checked = !!scoutSettings.answerRelatedInline;
   if (f) f.checked = !!scoutSettings.answerFollowUpInline;
   if (s) s.checked = !!scoutSettings.showScoutSearchButton;
+  const pb = document.getElementById("toggle-show-paywall-badge");
+  if (pb) pb.checked = !!scoutSettings.showPaywallBadge;
   const theme = scoutSettings.theme || "system";
   applyTheme(theme);
   const segmentedEl = document.getElementById("theme-segmented");
@@ -88,6 +91,7 @@ function initSettingsDropdown() {
   const relatedToggle = document.getElementById("toggle-related-inline");
   const followupToggle = document.getElementById("toggle-followup-inline");
   const showScoutToggle = document.getElementById("toggle-show-scout-button");
+  const paywallBadgeToggle = document.getElementById("toggle-show-paywall-badge");
   if (!btn || !dropdown) return;
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -125,6 +129,19 @@ function initSettingsDropdown() {
       // Toggle flipped off — clear the slot in the active article card.
       hideScoutTopBar();
     }
+  });
+  paywallBadgeToggle?.addEventListener("change", () => {
+    scoutSettings.showPaywallBadge = !!paywallBadgeToggle.checked;
+    saveScoutSettings();
+    // Force a fresh init() rather than patching the DOM in place — same
+    // reset the manual refresh button does. The badge's checking→locked/
+    // limited/free state and the Free badges it derives on Go Deeper/
+    // Related section headers are cheapest to get right by just re-running
+    // the normal analysis flow than by re-deriving them from scratch here.
+    forgetScoutDomForUrl(currentUrl);
+    forgetUiForUrl(currentUrl);
+    currentUrl = null;
+    init();
   });
   document.querySelectorAll("#theme-segmented .segmented-btn").forEach((b) => {
     b.addEventListener("click", () => {
@@ -1319,15 +1336,20 @@ async function init() {
             badge.className = "paywall-badge locked";
             badge.textContent = "Paywall";
           }
-          // Add "Free" badges to Yahoo section headers (Go Deeper, Related)
-          for (const h3 of contentEl.querySelectorAll(".results h3, .accordion-header")) {
-            const text = h3.textContent;
-            if ((text.includes("Go deeper") || text.includes("Go Deeper") || text.includes("Related on Yahoo"))
-                && !h3.querySelector(".section-free-badge")) {
-              const freeBadge = document.createElement("span");
-              freeBadge.className = "section-free-badge";
-              freeBadge.textContent = "Free";
-              h3.appendChild(freeBadge);
+          // Add "Free" badges to Yahoo section headers (Go Deeper, Related) —
+          // gated the same as the badge itself, not just derived from its
+          // presence, since this runs even when the badge element was never
+          // rendered at all.
+          if (scoutSettings.showPaywallBadge) {
+            for (const h3 of contentEl.querySelectorAll(".results h3, .accordion-header")) {
+              const text = h3.textContent;
+              if ((text.includes("Go deeper") || text.includes("Go Deeper") || text.includes("Related on Yahoo"))
+                  && !h3.querySelector(".section-free-badge")) {
+                const freeBadge = document.createElement("span");
+                freeBadge.className = "section-free-badge";
+                freeBadge.textContent = "Free";
+                h3.appendChild(freeBadge);
+              }
             }
           }
         } else if (badge && badge.classList.contains("checking")) {
@@ -1985,7 +2007,10 @@ function showArticleInfo(metadata) {
 
   // If already detected as paywalled, show immediately. Otherwise start in
   // "checking" state (opacity: 0) — the 3.5s recheckPaywall reveals the badge.
-  const paywallBadge = metadata.isPaywalled
+  // Detection itself (isPaywalled/isMetered, the recheck below, the Free
+  // badges on Go Deeper/Related section headers) runs unconditionally either
+  // way — this setting only controls whether the badge renders at all.
+  const paywallBadge = !scoutSettings.showPaywallBadge ? "" : metadata.isPaywalled
     ? `<span class="paywall-badge locked">Paywall</span>`
     : metadata.isMetered
     ? `<span class="paywall-badge limited">Limited</span>`
@@ -2415,7 +2440,9 @@ function showResults(results, currentSource, pageUrl, isPaywalled, videoResults)
   const otherResults = deduped.filter((r) => !r.viaYahoo);
 
   // "Free" badge shown next to Yahoo section headers when article is paywalled
-  const freeBadge = isPaywalled
+  // — gated the same as the article-card badge itself (see showArticleInfo),
+  // not just whether the article actually is paywalled.
+  const freeBadge = (scoutSettings.showPaywallBadge && isPaywalled)
     ? `<span class="section-free-badge">Free</span>`
     : "";
 
@@ -4115,15 +4142,17 @@ chrome.runtime.onMessage.addListener((msg) => {
       badge.className = "paywall-badge locked";
       badge.textContent = "Paywall";
     }
-    // Add "Free" badges to Yahoo section headers
-    for (const h3 of contentEl.querySelectorAll(".results h3, .accordion-header")) {
-      const text = h3.textContent;
-      if ((text.includes("Go deeper") || text.includes("Go Deeper") || text.includes("Related on Yahoo"))
-          && !h3.querySelector(".section-free-badge")) {
-        const fb = document.createElement("span");
-        fb.className = "section-free-badge";
-        fb.textContent = "Free";
-        h3.appendChild(fb);
+    // Add "Free" badges to Yahoo section headers (gated same as showArticleInfo)
+    if (scoutSettings.showPaywallBadge) {
+      for (const h3 of contentEl.querySelectorAll(".results h3, .accordion-header")) {
+        const text = h3.textContent;
+        if ((text.includes("Go deeper") || text.includes("Go Deeper") || text.includes("Related on Yahoo"))
+            && !h3.querySelector(".section-free-badge")) {
+          const fb = document.createElement("span");
+          fb.className = "section-free-badge";
+          fb.textContent = "Free";
+          h3.appendChild(fb);
+        }
       }
     }
   }
