@@ -218,6 +218,7 @@ let currentUrl = null;
 let currentCleanTitle = "";
 let initId = 0; // Incremented on each init — stale callbacks check this to bail out
 let sourceCommentCount = 0; // Comment count from the source page for comparison
+let sourceCommentCountConfirmed = false; // Whether that count was actually read, not just defaulted to 0
 let pageSource = ""; // Current page's source name for backfill match detection
 let pageTitle = ""; // Normalized title for source-match comparison
 
@@ -963,38 +964,49 @@ function extractPageMetadata() {
   }
   } // end of "if !isMetered" paywall detection block
 
-  // Best-effort comment count from the source page
+  // Best-effort comment count from the source page. commentCountFound tracks
+  // whether any method actually matched something (vs. just defaulting to 0
+  // because nothing was found) — a genuine "0 Comments" reading is just as
+  // valid a baseline for the "more conversation on Yahoo" comparison as a
+  // positive one, but only if we're sure it's real and not an absent count
+  // silently read as zero. See sourceCommentCountConfirmed below.
   let commentCount = 0;
+  let commentCountFound = false;
   // Check JSON-LD commentCount / interactionStatistic
   for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
     try {
       const d = JSON.parse(script.textContent);
-      if (d.commentCount) { commentCount = parseInt(d.commentCount, 10) || 0; break; }
+      if (d.commentCount != null) { commentCount = parseInt(d.commentCount, 10) || 0; commentCountFound = true; break; }
       const stats = [].concat(d.interactionStatistic || []);
       for (const s of stats) {
         if (/comment/i.test(s.interactionType?.["@type"] || s.interactionType || "")) {
           commentCount = parseInt(s.userInteractionCount, 10) || 0;
+          commentCountFound = true;
           break;
         }
       }
-      if (commentCount) break;
+      if (commentCountFound) break;
     } catch {}
   }
   // Fallback: look for visible comment count elements in the DOM
-  if (!commentCount) {
+  if (!commentCountFound) {
     const selectors = ['[data-comment-count]', '.comment-count', '#comment-count',
       '[class*="comment"] [class*="count"]', 'a[href*="comments"] .count'];
     for (const sel of selectors) {
       const el = document.querySelector(sel);
       if (el) {
-        const n = parseInt((el.dataset.commentCount || el.textContent || "").replace(/[^0-9]/g, ""), 10);
-        if (n > 0) { commentCount = n; break; }
+        const raw = el.dataset.commentCount || el.textContent || "";
+        if (/\d/.test(raw)) {
+          commentCount = parseInt(raw.replace(/[^0-9]/g, ""), 10) || 0;
+          commentCountFound = true;
+          break;
+        }
       }
     }
   }
   // Last resort: look for "N comments" text patterns near comment sections
   // Also look for standalone numbers next to comment icons (e.g., WaPo "💬 2,048")
-  if (!commentCount) {
+  if (!commentCountFound) {
     // Broad selector set: links, buttons, aria-labels, and elements with "comment" in class
     const els = document.querySelectorAll(
       'a[href*="comment"], [class*="comment"] a, .comments-link, ' +
@@ -1006,15 +1018,15 @@ function extractPageMetadata() {
       // Check aria-label first (e.g., aria-label="2,048 comments")
       const label = el.getAttribute("aria-label") || "";
       const labelMatch = label.match(/([\d,]+)\s*comments?/i);
-      if (labelMatch) { commentCount = parseInt(labelMatch[1].replace(/,/g, ""), 10) || 0; break; }
+      if (labelMatch) { commentCount = parseInt(labelMatch[1].replace(/,/g, ""), 10) || 0; commentCountFound = true; break; }
       const text = (el.textContent || "").trim();
       // Match "2,048 comments" or "2048 comments" (with optional comma separators)
       const m = text.match(/([\d,]+)\s*comments?/i);
-      if (m) { commentCount = parseInt(m[1].replace(/,/g, ""), 10) || 0; break; }
+      if (m) { commentCount = parseInt(m[1].replace(/,/g, ""), 10) || 0; commentCountFound = true; break; }
       // Match standalone number like "2,048" (comment icon links with just the count)
       const numOnly = text.replace(/[^\d,]/g, "").match(/^([\d,]+)$/);
       if (numOnly && parseInt(numOnly[1].replace(/,/g, ""), 10) > 0) {
-        commentCount = parseInt(numOnly[1].replace(/,/g, ""), 10); break;
+        commentCount = parseInt(numOnly[1].replace(/,/g, ""), 10); commentCountFound = true; break;
       }
     }
   }
@@ -1099,7 +1111,7 @@ function extractPageMetadata() {
     }
   } catch {}
 
-  return { title, titleCandidates, description: ogDesc || "", bodyExcerpt, url: window.location.href, source, author, isPaywalled, isMetered, sharedUrl, isSocialMedia, isPostBased, isPodcast, isPodcastShow, podcastShowName: podcastShowName || null, podcastGuests, commentCount };
+  return { title, titleCandidates, description: ogDesc || "", bodyExcerpt, url: window.location.href, source, author, isPaywalled, isMetered, sharedUrl, isSocialMedia, isPostBased, isPodcast, isPodcastShow, podcastShowName: podcastShowName || null, podcastGuests, commentCount, commentCountFound };
 }
 
 async function init() {
@@ -1245,6 +1257,7 @@ async function init() {
 
   // Store source page comment count for later comparison
   sourceCommentCount = metadata.commentCount || 0;
+  sourceCommentCountConfirmed = !!metadata.commentCountFound;
 
   // Show article info card with inline paywall badge
   showArticleInfo(metadata);
@@ -2649,9 +2662,11 @@ function fetchYahooArticleData() {
           if (textSpan) textSpan.textContent = response.count.toLocaleString();
           els.commentEl.classList.add("has-comments");
           // Show hint if this Yahoo article has more comments than the source page.
-          // Only compare when we actually extracted the source count (> 0) —
-          // otherwise we'd label every card just because we couldn't read the source.
-          if (sourceCommentCount > 0 && response.count > sourceCommentCount && !els.commentEl.querySelector(".more-opinions")) {
+          // Compare whenever the source count was actually confirmed (a genuine
+          // "0 Comments" reading is a valid baseline too) — sourceCommentCountFound
+          // distinguishes that from silently defaulting to 0 because no comment
+          // count was found at all, which would falsely flag every such card.
+          if (sourceCommentCountConfirmed && response.count > sourceCommentCount && !els.commentEl.querySelector(".more-opinions")) {
             const hint = document.createElement("span");
             hint.className = "more-opinions";
             hint.textContent = "See more of the conversation on Yahoo";
