@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Yahoo Everywhere",
   "short_name": "Yahoo Everywhere",
-  "version": "0.1.43",
+  "version": "0.1.44",
   "description": "Yahoo, wherever you browse. Related coverage and paywall-aware alternatives on every article, Finance / Sports / News tiles on Yahoo pages, Scout AI in your side panel, and an opt-in Yahoo dashboard for New Tab.",
   "minimum_chrome_version": "114",
   "permissions": ["scripting", "sidePanel", "tabs", "storage", "declarativeNetRequestWithHostAccess"],

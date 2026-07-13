@@ -222,6 +222,12 @@ let sourceCommentCountConfirmed = false; // Whether that count was actually read
 let pageSource = ""; // Current page's source name for backfill match detection
 let pageTitle = ""; // Normalized title for source-match comparison
 
+// TTL for the "last visited article" cache (see init()'s cache write and
+// showTrendingFallback's read) — long enough to persist across a work
+// session, short enough that an article from days ago doesn't linger
+// awkwardly on the new-tab view.
+const LAST_VISITED_ARTICLE_TTL_MS = 6 * 60 * 60 * 1000;
+
 // Retail/e-commerce sites whose pages (order history, cart, account, product
 // listings) are never "articles" — full content-based search on these
 // produces noise. Found via a real report: a Walmart order page titled "Jul
@@ -1272,6 +1278,16 @@ async function init() {
   sourceCommentCount = metadata.commentCount || 0;
   sourceCommentCountConfirmed = !!metadata.commentCountFound;
 
+  // Cache this article for the new-tab/start-page view's "last visited
+  // article" card (see showTrendingFallback) — a simple link back to
+  // whatever real article the user was just reading, not tied to whether a
+  // Finance/Sports entity happened to be detected in it.
+  try {
+    chrome.storage.local.set({
+      lastVisitedArticle: { title: metadata.title, url: tab.url, source: metadata.source || "", timestamp: Date.now() },
+    });
+  } catch {}
+
   // Show article info card with inline paywall badge
   showArticleInfo(metadata);
 
@@ -1735,20 +1751,34 @@ function showTrendingFallback(thisInit) {
   contentEl.appendChild(scoutCard);
   showScoutTopBar("", "", scoutCard);
 
-  // Last-visited property (Finance/Sports) — re-fetches fresh live data
-  // using the same inputs that produced a tile last time (see the caching
-  // side-effect in loadPropertyTiles), so a stock price or game score shown
-  // here is always current, never a stale snapshot. No-ops silently if
-  // there's no recent-enough cached visit. Distinct from the trending-stocks/
-  // trending-games cards below: this one is about what YOU were just
-  // reading, not general market/sports buzz.
+  // Last-visited article — a simple link back to whatever real article the
+  // user was just reading (see the cache write in init()), shown only here
+  // on the start page. Deliberately NOT the full Finance/Sports property
+  // tile that used to live here: jumping between several different articles
+  // made a persistent rich tile feel disconnected from "what am I looking
+  // at right now." No-ops silently if there's no recent-enough cached visit.
   try {
-    chrome.storage.local.get(["lastVisitedProperty"], (result) => {
+    chrome.storage.local.get(["lastVisitedArticle"], (result) => {
       if (thisInit !== initId) return;
-      const cached = result?.lastVisitedProperty;
-      if (cached && Date.now() - cached.timestamp < LAST_VISITED_PROPERTY_TTL_MS) {
-        loadPropertyTiles(cached.title, cached.description, cached.bodyExcerpt);
-      }
+      const cached = result?.lastVisitedArticle;
+      if (!cached || Date.now() - cached.timestamp >= LAST_VISITED_ARTICLE_TTL_MS) return;
+      try {
+        const section = document.createElement("div");
+        section.className = "results";
+        section.innerHTML = `<h3>Continue Reading</h3>`;
+        section.appendChild(buildResultCard({
+          title: cached.title,
+          url: cached.url,
+          source: cached.source,
+          viaYahoo: /(^|\.)yahoo\.com$/i.test(new URL(cached.url).hostname),
+        }, false));
+        // Anchor right after the Scout card rather than appendChild — this
+        // callback resolves asynchronously, after the tab bar below has
+        // already been synchronously appended, so a plain appendChild would
+        // land it at the very bottom instead of up near Scout.
+        scoutCard.insertAdjacentElement("afterend", section);
+        scheduleEnrichment();
+      } catch {}
     });
   } catch {}
 
@@ -2065,20 +2095,13 @@ function ensurePropertyTilesContainer() {
   if (c) return c;
   c = document.createElement("div");
   c.id = "property-tiles";
-  // Anchor after the article-info card on a real article, or after the
-  // trending-fallback's intro card on the new-tab/start-page view (see
-  // showTrendingFallback) — either way, tiles sit right below the page's
+  // Anchor after the article-info card so tiles sit right below the page's
   // own "what am I looking at" context instead of always jumping to the top.
-  const card = document.querySelector(".article-info") || document.querySelector(".feed-message-card");
+  const card = document.querySelector(".article-info");
   if (card && card.parentNode) card.insertAdjacentElement("afterend", c);
   else contentEl.insertBefore(c, contentEl.firstChild);
   return c;
 }
-
-// TTL for the "last visited property" cache (see loadPropertyTiles below) —
-// long enough to persist across a work session, short enough that a
-// property from days ago doesn't linger awkwardly on the new-tab view.
-const LAST_VISITED_PROPERTY_TTL_MS = 6 * 60 * 60 * 1000;
 
 function loadPropertyTiles(title, description, bodyExcerpt) {
   const existing = document.getElementById("property-tiles");
@@ -2096,16 +2119,6 @@ function loadPropertyTiles(title, description, bodyExcerpt) {
       const league = payload.sportsLeague || "";
       const hasLeagueContent = !!(standings || trendingGames.length);
       if (!fins.length && !sports.length && !trending.length && !hasLeagueContent) return; // no tiles → no container
-
-      // Cache the inputs (not the rendered output) so the new-tab/start-page
-      // view (showTrendingFallback) can re-run this same function later and
-      // get a live re-fetch — a stock price or game score shown there is
-      // always current, never a stale snapshot from whenever this ran.
-      try {
-        chrome.storage.local.set({
-          lastVisitedProperty: { title, description, bodyExcerpt, timestamp: Date.now() },
-        });
-      } catch {}
 
       const c = ensurePropertyTilesContainer();
       c.innerHTML = "";
