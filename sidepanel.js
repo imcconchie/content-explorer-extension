@@ -1140,6 +1140,13 @@ async function init() {
     || tab.url?.includes("chromewebstore.google.com")
     || tab.url?.includes("chrome.google.com/webstore");
   if (blockedUrl) {
+    // Track this tab/URL even though we're not analyzing it as an article —
+    // otherwise currentUrl keeps pointing at whatever the last REAL article
+    // was, and later switching back to THIS tab makes onActivated's
+    // same-URL check think that stale article URL is still what's on
+    // screen, silently no-op-ing instead of refreshing (the "tabs aren't
+    // independent" bug: a blocked tab's content leaks into unrelated tabs).
+    if (tab?.id) { currentTabId = tab.id; currentUrl = tab.url || ""; }
     showTrendingFallback(thisInit);
     return;
   }
@@ -1191,6 +1198,12 @@ async function init() {
       }
 
       if (isSearchPage || isRootHomepage || isFeedPath || isPodShowPage) {
+        // Same reasoning as the blockedUrl branch above — track this tab/URL
+        // even though it's a feed/search/homepage, not an article, so a
+        // later tab switch back to it doesn't get mistaken for "nothing
+        // changed" against a stale currentUrl from the last real article.
+        currentTabId = tab.id;
+        currentUrl = tab.url;
         if (isPodShowPage) {
           showFeedMessage(false, true);
         } else {
