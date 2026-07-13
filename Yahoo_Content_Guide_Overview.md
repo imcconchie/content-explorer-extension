@@ -42,6 +42,29 @@ The same answer surface is also accessible as a one-off handoff to `scout.yahoo.
 
 ---
 
+## New Tab / Start-Page Experience
+
+When the side panel can't analyze the active tab as an individual article — a browser-internal page (`chrome://`, `chrome-extension://`, the Chrome Web Store), or a feed/search/homepage (site root paths, `search.yahoo.com`, Google/Bing/DuckDuckGo search results, Reddit/X/LinkedIn/etc. home feeds) — it falls back to a start-page dashboard (`showTrendingFallback()` in `sidepanel.js`) instead of "no article detected." This is **not** a `chrome_url_overrides.newtab` page override; the side panel remains the extension's only surface, it just renders different content when there's nothing to analyze.
+
+Top to bottom:
+
+| Component | What it does |
+|---|---|
+| **Scout card** | "We all have to start somewhere" intro copy + a prominent "Ask Scout for more information" pill — same Scout entry point as the per-article flow, but with no title/URL context, so it falls back to a generic prompt. |
+| **Continue Reading card** | A single link back to whichever real article the user was last on (any article — not conditioned on a Finance/Sports entity being detected in it). Cached to `chrome.storage.local` (`lastVisitedArticle`, 6-hour TTL) whenever `init()` successfully analyzes a real article; read back only here. Renders as one plain result card (source + title + thumbnail via the normal CaaS/NCP enrichment pass), not a rich property tile — an earlier version showed the last-detected Finance/Sports entity as a full tile, but that felt disconnected from "what am I looking at right now" once the user had moved between several unrelated articles. |
+| **News / Sports / Finance tabs** | A segmented control (News selected by default) collapsing three content lists into one paginated area instead of stacking them — see below for what each tab shows. |
+| **"Search Yahoo for more" pill** | Same generic search entry point as the per-article flow, in "home mode" (no query prefilled). |
+
+### The three tabs
+
+- **News** — the general Top 10 Trending list, sourced from Yahoo's own trending page (`yahoo.com/trending/`, internally "the Y100"). Unfiltered — a natural mix of whatever categories are trending.
+- **Sports** — live/notable game score cards (via the same per-league trending-games API the per-article Sports tile uses), followed by up to 5 articles from Yahoo Sports' own editorial trending-headlines feed. Both are genuine Sports-vertical API calls, not a category filter over the News tab's feed.
+- **Finance** — the top 3 currently-trending stock tickers as a compact one-line list (symbol, name, price, trend — deliberately no 52-week range/market-cap/news-link, unlike the richer per-article Finance tile), followed by up to 5 articles from a Finance-vertical news search keyed on those same trending symbols. See the Fragility section below for why this isn't general market news.
+
+All three tabs' data loads together in one round trip when the dashboard first renders; switching tabs is a pure visibility toggle, not a re-fetch. Each list degrades independently and silently — e.g., if every major league is offseason, the Sports tab just shows its articles without game cards, rather than an error.
+
+---
+
 ## Example Walkthrough: Business Insider Iran Ceasefire Article
 
 Starting from a [Business Insider article on the Iran ceasefire deal](https://www.businessinsider.com/what-smart-people-saying-about-donald-trump-ceasefire-deal-iran-2026-4):
@@ -299,6 +322,15 @@ All outbound links to Yahoo Search and Yahoo Scout include tracking parameters f
 
 Search and Scout analytics teams can filter by `fr=konchYSG` to monitor extension-generated traffic volume and patterns.
 
+### 12. New-Tab Dashboard Data Sources
+
+Each of the three tabs (see [New Tab / Start-Page Experience](#new-tab--start-page-experience)) is backed by a different sourcing strategy, chosen per-vertical rather than one shared approach:
+
+- **News — parsing React Server Component payload, not the rendered DOM.** `yahoo.com/trending/` is a Next.js App Router page under an active A/B test between two incompatible layouts: a classic one where each headline is a plain `<a href>`, and a newer "story cluster" one where the top-ranked slots render as non-link `<button>` elements with no article URL anywhere in the static HTML (the real per-source links only load client-side, on click). A DOM/regex scraper — the original approach — returns 0 usable articles on the newer variant after also filtering out interleaved "Ask Scout about X" chat prompts that share the exact same heading markup as real headlines. The fix: parse the `self.__next_f.push([id, "<chunk>"])` calls the page already embeds to hydrate itself client-side. Stripping each chunk's `<hex-id>:` prefix and `JSON.parse`-ing the rest yields the actual structured topic data (`headline`, `url`, `categoryGroup`, `rank`, `thumbnail` resolutions) that both DOM variants hydrate from identically — confirmed by fetching the live page repeatedly and finding an exact 50/50 split between the two response sizes/layouts, with the RSC-based parse returning the same ~16-19 correctly-ranked, correctly-categorized stories regardless of which layout came back. `categoryGroup` also restores the per-article "Yahoo Sports" / "Yahoo Business" / etc. source labels that DOM scraping derived from the URL path.
+- **Sports — dedicated editorial APIs, not a filter over the News feed.** Game score cards come from `ydSportsTrendingGames(league)` (checks a fixed league priority list, prefers whichever has live games right now); articles come from `ydSportsTrending()`, Yahoo's own cross-sport editorial trending-headlines feed. Both already existed for the per-article Sports tile's "Trending in Sports" accordion — reused as-is here.
+- **Finance — a real Finance API search, but not "trending finance news."** Stock symbols come from `query1.finance.yahoo.com/v1/finance/trending/US` (a public, anonymous, no-crumb endpoint distinct from the authenticated quote/search APIs), quoted via the existing `ydFinanceQuote`. Yahoo does not expose a Sports-equivalent no-query "trending finance headlines" feed, so the Finance tab's articles come from `ydFinanceNewsSearch` run per trending symbol instead — the same search API the per-article Finance tile already uses for its own headlines. In practice this means the Finance tab's news is about the 2-3 currently-trending tickers specifically, not general market news. See Fragility below.
+- **Anonymous requests for public scrapes.** `fetchYahooTrending`, `fetchWebSearch`, and `fetchNewsSearch` all pass `credentials: "omit"`. Root-caused live via a real failure: a long-time yahoo.com user's browser accumulates enough cookies that requests carrying them can exceed the edge's header-size limit, returning `400 Request Header Or Cookie Too Large` (confirmed via the actual response body — an openresty error page). These are public pages needing no session, so omitting credentials sidesteps the failure mode entirely rather than hoping the cookie jar stays small.
+
 ---
 
 ## Key Technical Challenges Solved
@@ -324,6 +356,10 @@ Search and Scout analytics teams can filter by `fr=konchYSG` to monitor extensio
 | Curly quotes breaking keyword matching | `'Perfect'` preserved as keyword, never matched `perfect` | Strip all quote variants (curly, straight, backtick) during keyword extraction |
 | "Yahoo \u00B7 via Yahoo" on syndicated articles | URL hostname fallback set source to "Yahoo" before NCP could backfill | Skip yahoo.com in hostname fallback; NCP backfill provides real publisher |
 | Source-match on Yahoo pages | Viewing HC article on Yahoo showed "Matched" on other HC results | Disable source-match detection when `currentUrl` is on Yahoo |
+| Trending page scraper broke on ~50% of loads | Yahoo A/B tests two incompatible DOM layouts on `yahoo.com/trending/`; one has no article links in static HTML at all | Parse the page's own React Server Component hydration payload instead of the rendered DOM \u2014 see [New-Tab Dashboard Data Sources](#12-new-tab-dashboard-data-sources) |
+| Public-page scrapes intermittently 400ing | A long-time yahoo.com user's cookie jar can exceed the edge's request-header size limit | `credentials: "omit"` on scrapes of public pages that need no session |
+| Stale side-panel content after visiting a blocked/feed page | `init()`'s early-return paths (blocked URL, feed/search/homepage) never updated `currentUrl`/`currentTabId`, so a later tab-switch's same-URL check compared against a stale value from the last real article and silently no-opped | Both early-return branches now update `currentTabId`/`currentUrl` to the actual current tab before returning, same as the real-article path |
+| "More conversation on Yahoo" hint never showed for a confirmed 0-comment source | Guard was `sourceCommentCount > 0`, which can't distinguish "confirmed zero" from "never found a count at all" \u2014 both default to 0 | Track `commentCountFound` separately in `extractPageMetadata`; hint now gates on that instead of `> 0` |
 
 ---
 
@@ -338,7 +374,7 @@ Search and Scout analytics teams can filter by `fr=konchYSG` to monitor extensio
 - **UUID extraction** — Relies on specific patterns in Yahoo article HTML. Template changes across Yahoo verticals could silently break UUID discovery.
 - **Twitter syndication API** — The `cdn.syndication.twimg.com/tweet-result` endpoint is undocumented and could change or require authentication at any time.
 - **Scout URL parameters** — The `?q=` parameter for pre-filling Scout queries was discovered through network inspection, not official documentation. Scout UI changes could break this integration.
-- **New-tab dashboard's Finance tab has no real "trending finance news" source.** Sports has a genuine no-query editorial trending feed (`ydSportsTrending`); Finance doesn't — Yahoo exposes no equivalent. The Finance tab's article list is built by running `ydFinanceNewsSearch` per currently-trending stock symbol instead, so it reads as news about the 3 trending tickers rather than broad market news. Works as a stand-in; revisit if a real trending-finance-news source turns up (or reconsider the tab's framing) — full rework tracked for the Phase 4 overview pass.
+- **New-tab dashboard's Finance tab has no real "trending finance news" source.** It reads as news about the 2-3 currently-trending tickers rather than broad market news — see [New-Tab Dashboard Data Sources](#12-new-tab-dashboard-data-sources) for why. Revisit if a real trending-finance-news source turns up, or reconsider the tab's framing — full rework tracked for the Phase 4 overview pass.
 
 ### Permissions Scope
 
