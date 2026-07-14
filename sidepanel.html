@@ -804,10 +804,19 @@
       border-radius: 2px;
     }
 
-    /* Paywall inline labels — hidden; detection code still runs and toggles
-       classes on these elements so downstream querySelector checks cascade. */
+    /* Paywall inline labels — visibility is controlled in JS via the
+       "Show paywall labels" setting (showArticleInfo only creates this
+       element at all when the setting is on); no CSS-level hide needed on
+       top of that. */
     .paywall-badge {
-      display: none;
+      display: inline-flex;
+      align-items: center;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 10px;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
     }
 
     /* Deferred state — invisible but occupies space, pending recheck */
