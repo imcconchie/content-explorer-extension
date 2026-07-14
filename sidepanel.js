@@ -1336,22 +1336,7 @@ async function init() {
             badge.className = "paywall-badge locked";
             badge.textContent = "Paywall";
           }
-          // Add "Free" badges to Yahoo section headers (Go Deeper, Related) —
-          // gated the same as the badge itself, not just derived from its
-          // presence, since this runs even when the badge element was never
-          // rendered at all.
-          if (scoutSettings.showPaywallBadge) {
-            for (const h3 of contentEl.querySelectorAll(".results h3, .accordion-header")) {
-              const text = h3.textContent;
-              if ((text.includes("Go deeper") || text.includes("Go Deeper") || text.includes("Related on Yahoo"))
-                  && !h3.querySelector(".section-free-badge")) {
-                const freeBadge = document.createElement("span");
-                freeBadge.className = "section-free-badge";
-                freeBadge.textContent = "Free";
-                h3.appendChild(freeBadge);
-              }
-            }
-          }
+          syncSectionFreeBadges();
         } else if (badge && badge.classList.contains("checking")) {
           // Only checking → free; limited stays limited
           badge.className = "paywall-badge free";
@@ -1400,7 +1385,7 @@ async function init() {
       }
 
       if (response.results && response.results.length > 0) {
-        showResults(response.results, response.currentSource, currentUrl, metadata.isPaywalled, response.videoResults);
+        showResults(response.results, response.currentSource, currentUrl, response.videoResults);
       } else {
         appendStatus("no-results", "No matches found on Yahoo News");
       }
@@ -1659,12 +1644,9 @@ function appendToGoDeeper(results) {
     for (const r of results) section.appendChild(buildResultCard(r, checkSourceMatch(r.source, r.title)));
   } else {
     // Create new "Go deeper on Yahoo" section, insert at top (before Related/Other)
-    // Add "Free" badge if the current article is paywalled
-    const isPaywalled = !!document.querySelector(".paywall-badge.locked, .paywall-badge.limited");
-    const freeBadge = isPaywalled ? `<span class="section-free-badge">Free</span>` : "";
     const newSection = document.createElement("div");
     newSection.className = "results";
-    newSection.innerHTML = `<h3>Go Deeper on Yahoo${freeBadge}</h3>`;
+    newSection.innerHTML = `<h3>Go Deeper on Yahoo</h3>`;
     for (const r of results) newSection.appendChild(buildResultCard(r, checkSourceMatch(r.source, r.title)));
 
     // Insert before Related on Yahoo, or before Other Results, or at end
@@ -1682,6 +1664,7 @@ function appendToGoDeeper(results) {
       contentEl.appendChild(newSection);
     }
   }
+  syncSectionFreeBadges();
 }
 
 function appendToRelatedOnYahoo(results) {
@@ -1711,11 +1694,9 @@ function appendToRelatedOnYahoo(results) {
     }
   } else {
     // Create new "Related on Yahoo" section, insert before Other Results
-    const isPaywalled = !!document.querySelector(".paywall-badge.locked, .paywall-badge.limited");
-    const freeBadge = isPaywalled ? `<span class="section-free-badge">Free</span>` : "";
     const newSection = document.createElement("div");
     newSection.className = "results";
-    newSection.innerHTML = `<h3>Related on Yahoo${freeBadge}</h3>`;
+    newSection.innerHTML = `<h3>Related on Yahoo</h3>`;
     for (const r of results) newSection.appendChild(buildResultCard(r, false));
 
     let insertPoint = null;
@@ -1728,6 +1709,7 @@ function appendToRelatedOnYahoo(results) {
       contentEl.appendChild(newSection);
     }
   }
+  syncSectionFreeBadges();
 }
 
 function appendToOtherResults(results) {
@@ -2035,6 +2017,37 @@ function showArticleInfo(metadata) {
   `;
   contentEl.appendChild(div);
   syncCardHeight();
+}
+
+// Keeps "Free" badges on every current Go Deeper/Related section header in
+// sync with the article's actual paywall state. There are three separate
+// places a Go Deeper/Related section can be created or added to — the
+// initial showResults() render, appendToGoDeeper's own section-creation
+// branch, and the NCP-backfill source-match promotion in
+// fetchYahooArticleData — each running at an unpredictable, independent
+// time (search results, DOM enrichment, and network backfill all resolve on
+// their own schedules). Rather than duplicate a "should this badge show"
+// check in all three (and in the delayed paywall recheck/scroll-detection
+// handlers that need to retroactively fix up whatever exists so far),
+// everything calls this one idempotent function instead — safe to call any
+// number of times, in any order, and it always converges on the current
+// truth (adds a missing badge, removes one that's no longer warranted).
+function syncSectionFreeBadges() {
+  const shouldShow = scoutSettings.showPaywallBadge &&
+    !!document.querySelector(".paywall-badge.locked, .paywall-badge.limited");
+  for (const h3 of contentEl.querySelectorAll(".results h3, .accordion-header")) {
+    const text = h3.textContent;
+    if (!(text.includes("Go deeper") || text.includes("Go Deeper") || text.includes("Related on Yahoo"))) continue;
+    const existing = h3.querySelector(".section-free-badge");
+    if (shouldShow && !existing) {
+      const badge = document.createElement("span");
+      badge.className = "section-free-badge";
+      badge.textContent = "Free";
+      h3.appendChild(badge);
+    } else if (!shouldShow && existing) {
+      existing.remove();
+    }
+  }
 }
 
 function updateArticlePartnerInfo(source) {
@@ -2379,7 +2392,7 @@ function renderOnYahooSection(companyName, onYahoo) {
   return accordion;
 }
 
-function showResults(results, currentSource, pageUrl, isPaywalled, videoResults) {
+function showResults(results, currentSource, pageUrl, videoResults) {
   pageSource = currentSource || ""; // Store for NCP backfill match detection
   pageTitle = normalizeTitle(document.querySelector(".article-info .title")?.textContent || "");
 
@@ -2439,13 +2452,6 @@ function showResults(results, currentSource, pageUrl, isPaywalled, videoResults)
   );
   const otherResults = deduped.filter((r) => !r.viaYahoo);
 
-  // "Free" badge shown next to Yahoo section headers when article is paywalled
-  // — gated the same as the article-card badge itself (see showArticleInfo),
-  // not just whether the article actually is paywalled.
-  const freeBadge = (scoutSettings.showPaywallBadge && isPaywalled)
-    ? `<span class="section-free-badge">Free</span>`
-    : "";
-
   // Auto-expand "Other Results" when few Yahoo results to show value
   const yahooResultCount = goDeeper.length + relatedOnYahoo.length;
   const autoExpandOther = yahooResultCount <= 2;
@@ -2454,7 +2460,7 @@ function showResults(results, currentSource, pageUrl, isPaywalled, videoResults)
   if (goDeeper.length > 0) {
     const section = document.createElement("div");
     section.className = "results";
-    section.innerHTML = `<h3>Go Deeper on Yahoo${freeBadge}</h3>`;
+    section.innerHTML = `<h3>Go Deeper on Yahoo</h3>`;
 
     for (const result of goDeeper.slice(0, 5)) {
       section.appendChild(buildResultCard(result, isSourceMatch(result)));
@@ -2472,7 +2478,7 @@ function showResults(results, currentSource, pageUrl, isPaywalled, videoResults)
       // Show expanded (no accordion)
       const section = document.createElement("div");
       section.className = "results";
-      section.innerHTML = `<h3>Related on Yahoo ${freeBadge}</h3>`;
+      section.innerHTML = `<h3>Related on Yahoo</h3>`;
 
       for (const result of relatedOnYahoo) {
         section.appendChild(buildResultCard(result, false));
@@ -2487,7 +2493,7 @@ function showResults(results, currentSource, pageUrl, isPaywalled, videoResults)
       const summary = document.createElement("summary");
       summary.className = "accordion-header";
       summary.innerHTML = `
-        Related on Yahoo ${freeBadge}
+        Related on Yahoo
         <span class="accordion-right">
           <span class="accordion-count">${relatedOnYahoo.length}</span>
           <svg class="accordion-chevron" viewBox="0 0 16 16"><polyline points="6 4 10 8 6 12"/></svg>
@@ -2511,6 +2517,8 @@ function showResults(results, currentSource, pageUrl, isPaywalled, videoResults)
   const videos = filterStandaloneVideos(videoResults, deduped);
   const otherSection = renderOtherResultsSection(otherResults, videos, autoExpandOther);
   if (otherSection) contentEl.appendChild(otherSection);
+
+  syncSectionFreeBadges();
 }
 
 function buildVideoCard(video) {
@@ -2783,17 +2791,16 @@ function fetchYahooArticleData() {
           }
           if (!goDeeperSection) {
             // Create Go Deeper section and insert before Related/Other
-            const pw = !!document.querySelector(".paywall-badge.locked, .paywall-badge.limited");
-            const fb = pw ? `<span class="section-free-badge">Free</span>` : "";
             goDeeperSection = document.createElement("div");
             goDeeperSection.className = "results";
-            goDeeperSection.innerHTML = `<h3>Go Deeper on Yahoo${fb}</h3>`;
+            goDeeperSection.innerHTML = `<h3>Go Deeper on Yahoo</h3>`;
             const firstSection = contentEl.querySelector('.results, .accordion');
             if (firstSection) contentEl.insertBefore(goDeeperSection, firstSection);
             else contentEl.appendChild(goDeeperSection);
           }
           const h3 = goDeeperSection.querySelector('h3');
           goDeeperSection.insertBefore(els.cardEl, h3 ? h3.nextElementSibling : goDeeperSection.firstChild);
+          syncSectionFreeBadges();
         }
 
         // Overwrite source badge when: empty, generic "Yahoo" placeholder, or promoting to match
@@ -4142,19 +4149,7 @@ chrome.runtime.onMessage.addListener((msg) => {
       badge.className = "paywall-badge locked";
       badge.textContent = "Paywall";
     }
-    // Add "Free" badges to Yahoo section headers (gated same as showArticleInfo)
-    if (scoutSettings.showPaywallBadge) {
-      for (const h3 of contentEl.querySelectorAll(".results h3, .accordion-header")) {
-        const text = h3.textContent;
-        if ((text.includes("Go deeper") || text.includes("Go Deeper") || text.includes("Related on Yahoo"))
-            && !h3.querySelector(".section-free-badge")) {
-          const fb = document.createElement("span");
-          fb.className = "section-free-badge";
-          fb.textContent = "Free";
-          h3.appendChild(fb);
-        }
-      }
-    }
+    syncSectionFreeBadges();
   }
 });
 
