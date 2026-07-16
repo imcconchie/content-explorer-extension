@@ -6,9 +6,42 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
+Nothing pending — `main` is caught up through `v0.2.4`.
+
+## [0.2.4] - 2026-07-14
+
 ### Added
-- Forked from `yahoo-content-guide@0.20.0` (SHA `d8f9be780842b99c4e1ca463a5696ca326abf295`) as a fresh product identity — new Chrome Web Store listing, new versioning starting at `0.1.0`.
-- Renamed `manifest.json` to **Yahoo Everywhere**; added `short_name`; refreshed the description to cover per-property tiles + Scout + New Tab dashboard scope.
+- Paywall detection labels (article-card "Free" / "Limited" / "Paywall" badge, plus the "Free" badges it triggers on Go Deeper/Related section headers) — now opt-in via Settings → Article → "Show paywall labels", off by default.
+
+### Fixed
+- Consolidated five independent, ad-hoc "should the Free badge show" checks (scattered across result rendering, NCP-backfill promotion, and two delayed-detection handlers) into one idempotent sync function. The badge could previously go missing depending on timing — e.g. a Go Deeper section created via NCP backfill (a network round-trip) racing against the 3.5s paywall recheck.
+- Removed two leftover CSS rules that unconditionally hid the paywall badge and the section "Free" badge regardless of any setting — a holdover from an earlier ad-hoc hide that predated the opt-in toggle.
+- "More conversation on Yahoo" comment-count hint now fires for a confirmed-zero source count, not only positive ones (a source page that genuinely shows "0 Comments" is a valid comparison baseline too).
+
+## [0.2.0] - 2026-07-13
+
+### Added
+- New-tab/start-page dashboard: a Scout entry point, a "Continue Reading" card linking back to the last real article visited, and a News/Sports/Finance segmented control — replaces the old bare Top-10-headlines fallback.
+- Sports and Finance tabs each source from their own dedicated vertical API (trending games + editorial headlines; trending tickers + per-symbol news search) rather than filtering the News tab's feed by category.
+
+### Changed
+- Rebuilt the trending-news parser on Yahoo's own React Server Component hydration payload instead of scraping rendered DOM — the old scraper returned zero usable articles on roughly half of all loads due to an A/B'd page layout with no article links in the static HTML.
+
+### Fixed
+- Oversized-cookie-jar `400` errors on public Yahoo page scrapes for long-time yahoo.com users (`credentials: "omit"` on requests that don't need a session).
+- Stale side-panel content after visiting a blocked/feed page (e.g. a new tab) and then switching to a real article tab — `currentUrl`/`currentTabId` weren't being updated on those code paths.
+- Segmented-control active-tab text contrast now meets WCAG AA in dark mode (was 3.56:1, below the 4.5:1 minimum).
+
+## [0.1.31] - 2026-07-11
+
+### Added
+- Forked from `yahoo-content-guide@0.20.0` (SHA `d8f9be780842b99c4e1ca463a5696ca326abf295`) as a fresh product identity — new Chrome Web Store listing, new versioning starting at `0.1.0`. Renamed to **Yahoo Everywhere** in `manifest.json`.
+- Per-property tiles: Finance (ticker, price, change, 52-week range, market cap, news) and Sports (team score cards, offseason content fallback, league-wide division standings, live/trending per-league games in a League/Games tab UI, "Trending in Sports" with real article thumbnails) — direct Yahoo API calls, no LLM, on any article that names a company or team.
+- Retail/e-commerce page handling (~40 US/UK/Canada domains): property tiles plus a company-news search instead of the normal article flow.
+- Scout inline answers via iframe embed, after the direct API-replay and MAIN-world routes both hit a 403 at the Envoy edge.
+
+### Fixed
+- Search-quality bug where retail order/cart/account pages with a generic title (e.g. "Jul 07, 2026 order") surfaced unrelated junk results in "Related on Yahoo".
 
 ### Notes
 - `yahoo-content-guide` continues to exist untouched at `~/Documents/DEV/yahoo-content-guide` for reference and hotfix rollback.
