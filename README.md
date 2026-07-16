@@ -1,12 +1,20 @@
-# Yahoo Content Guide — Technical Overview
+# Yahoo Everywhere — Technical Overview
 
-*v0.20.0 | Chrome Extension (Manifest V3) | Internal Document*
+*Chrome Extension (Manifest V3) | Internal Document — see `manifest.json` for the current version number, and `ROADMAP.md` for what's in progress right now*
 
 ---
 
+## Status
+
+Forked from `yahoo-content-guide` (the original per-article companion, still described in most of this doc) and built out into a broader product: per-property tiles (Finance/Sports data directly on Yahoo pages), an enriched new-tab/start-page dashboard, and opt-in paywall labeling, alongside the original Go Deeper/Related/Other article-companion flow. Full phase-by-phase history, known issues, and what's next live in `ROADMAP.md` — this doc covers architecture and how the pieces fit together, not day-to-day status.
+
 ## What It Does
 
-Yahoo Content Guide is a Chrome extension that adds a context layer to any article you read. Opening the side panel on a news page surfaces related coverage, alternative perspectives, video, and a Yahoo Scout AI deep-dive — all drawn from Yahoo's content and publisher network. When the article is behind a paywall on sites like Business Insider, Fortune, or The Wall Street Journal, the extension surfaces free (with ads) versions of the same story through Yahoo's publisher partnerships, so you can keep reading without losing the thread.
+Yahoo Everywhere is a Chrome extension with three layers, all in the same side panel:
+
+- **On any news article**, opening the side panel surfaces related coverage, alternative perspectives, video, and a Yahoo Scout AI deep-dive — all drawn from Yahoo's content and publisher network. When the article is behind a paywall on sites like Business Insider, Fortune, or The Wall Street Journal, the extension surfaces free (with ads) versions of the same story through Yahoo's publisher partnerships, so you can keep reading without losing the thread. Paywall status can optionally be shown as a badge (see Settings below), but the free-alternative results themselves show regardless of that setting.
+- **When the article mentions a company or sports team/league** (detected from the title/description/body text — this isn't restricted to Yahoo Finance/Sports pages, any article that names a public company or a pro sports team qualifies), a property tile also appears: ticker price and news for a stock, or a score card/standings/live-game data for a team or league, read directly from Yahoo's own APIs, no search involved. See "Property Tiles" below.
+- **On a new tab, or anywhere there's no article to analyze** (a search page, a social feed, a browser-internal page), the side panel falls back to a start-page dashboard: a Scout entry point, a link back to whatever you were last reading, and News/Sports/Finance tabs of what's currently trending. See "New Tab / Start-Page Experience" below.
 
 ### User Flow
 
@@ -14,7 +22,7 @@ Yahoo Content Guide is a Chrome extension that adds a context layer to any artic
 2. Click the extension icon to open the side panel
 3. The extension reads the page, detects if it's paywalled, and searches Yahoo
 4. Results appear in three tiers:
-   - **Go Deeper on Yahoo** — the same article or closely matched coverage, free to read. Marked with a "Free" badge when the original is paywalled.
+   - **Go Deeper on Yahoo** — the same article or closely matched coverage, free to read. Marked with a "Free" badge when the original is paywalled and paywall labels are enabled (Settings → Article).
    - **Related on Yahoo** — related coverage from Yahoo's network that adds context or alternative perspectives.
    - **Other Results** — external sources surfaced by Yahoo search, split into Articles and Videos with pill tab toggles.
 
@@ -27,8 +35,8 @@ The side panel is composed of these visible elements, listed top to bottom:
 | Component | Where | What it does |
 |---|---|---|
 | **Header** | Top of panel | Yahoo logo, tagline ("Unlock more of the story..."), gear icon (settings), refresh icon |
-| **Settings dropdown** | Behind the gear | Theme segmented control (Light / Dark / System), three Scout toggles (see Scout section below) |
-| **Current Article card** | Below header | Article label, paywall badge ("Free" / "Limited" / "Paywall"), headline, source + author with favicon |
+| **Settings dropdown** | Behind the gear | Theme segmented control (Light / Dark / System); an "Article" group with the paywall-label toggle (off by default — see below); a "Scout" group with three toggles (see Scout section below) |
+| **Current Article card** | Below header | Article label, paywall badge ("Free" / "Limited" / "Paywall") — hidden by default, opt-in via Settings → Article → "Show paywall labels" — headline, source + author with favicon |
 | **Ask Scout pill** | Inside the Article card | "Ask Scout for more information" — click to run the default contextual query; click the purple star to type a custom question. Can be hidden via settings. |
 | **Scout overview** | Replaces the pill when Scout is active | Pinned header with question/back-bubble + close ×; streaming answer panel below; related-query chips and follow-up bar at the end of the response |
 | **Results sections** | Below the Article card | Go Deeper on Yahoo, Related on Yahoo, Other Results (Articles / Videos tabs) — see User Flow above |
@@ -39,6 +47,16 @@ The side panel is composed of these visible elements, listed top to bottom:
 Scout is surfaced inside the Article card so the AI deep-dive lives alongside the article context, not in a separate tab. Clicking the **"Ask Scout for more information"** pill runs a default contextual query (`Tell me more about {title}: {url}`); clicking the purple star instead reveals an input for a custom question. The answer streams inline beneath the pinned Article card; related-query chips and a follow-up bar appear once streaming completes.
 
 The same answer surface is also accessible as a one-off handoff to `scout.yahoo.com` — the **Scout settings** (gear → dropdown) toggle whether related-chip clicks and follow-up submissions stay inline or open a new tab on Scout's hosted UI. The "Show Scout search button" toggle hides the pill entirely for users who want only the Yahoo results layer.
+
+---
+
+## Property Tiles
+
+Alongside the Go Deeper/Related/Other results, the extension detects companies and sports teams/leagues named in the article's title, description, and body text, and renders a tile with live data pulled directly from Yahoo's own APIs — no LLM, no search, just direct API calls. This runs for **any** article that names a public company or a pro sports team (NFL/NBA/MLB/NHL), not just Yahoo Finance/Sports pages. Full endpoint reference, auth requirements, and response shapes: `PROPERTY_APIS.md`.
+
+- **Finance tile** — ticker, price, change, 52-week range, market cap, and up to 3 recent headlines for the detected company, plus a link to its Yahoo Finance quote page. Backed by `query2.finance.yahoo.com`'s quote/search endpoints (needs a `.yahoo.com`-cookie-derived crumb, present once the user's visited any Yahoo property).
+- **Sports tile** — for a detected team: a score card (teams, score, game status, venue, TV) when there's a live/recent/upcoming game, or an offseason fallback showing the team's latest headlines when there isn't. For a detected league (no specific team named): division standings, plus a League/Games tab UI showing live or trending games league-wide and a "Trending in Sports" section of real editorial headlines with article thumbnails. Backed by `mrest.sports.yahoo.com`'s `pills` and related editorial endpoints — no auth required.
+- **Retail/e-commerce pages** (order history, cart, account pages on ~40 US/UK/Canada retail sites) get the Finance tile plus a company-news search instead of the normal article treatment, since a generic page title like "Jul 07, 2026 order" produces junk search results otherwise. See `RETAIL_SITE_NAMES` in `sidepanel.js`.
 
 ---
 
@@ -415,18 +433,31 @@ See `SCOUT_EMBED.md` for the full writeup. Summary of the current risk surface:
 ## File Structure
 
 ```
-yahoo-article-finder/
+yahoo-everywhere/
 ├── manifest.json        — Extension config, permissions, entry points
-├── background.js        — Search engine, CaaS/NCP enrichment, UUID extraction, thumbnail fetching, caching
-├── sidepanel.js         — UI logic, tab listeners, result rendering, Scout integration, theme/settings state
+├── background.js        — Search engine, CaaS/NCP enrichment, UUID extraction, thumbnail fetching, caching,
+│                           property-tile orchestration, new-tab trending data sources
+├── sidepanel.js         — UI logic, tab listeners, result rendering, Scout integration, theme/settings state,
+│                           new-tab dashboard, paywall detection
 ├── sidepanel.html       — Side panel markup, theme tokens (:root / [data-theme="dark"]), Inter Tight font, animations
 ├── theme-boot.js        — Synchronous <head> script that sets data-theme from localStorage to prevent FOUC
 ├── content.js           — SPA URL change detection (polling watcher with context guard)
 ├── dnr_rules.json       — declarativeNetRequest rules that rewrite Origin/Referer for scout.yahoo.com (see Scout)
-└── icons/
-    ├── icon16.png
-    ├── icon48.png
-    └── icon128.png
+├── lib/                 — Phase 1 property-tile modules, loaded via <script>/importScripts (no bundler)
+│   ├── yahoo-direct.js       — direct Yahoo Finance/Sports API fetchers (quotes, games, standings, trending)
+│   ├── tile-components.js    — DOM renderers for Finance/Sports tiles (side panel + new-tab dashboard)
+│   ├── entity-extractor.js   — regex/dictionary detection of companies and sports teams/leagues in text
+│   └── sports-teams.js       — static team-name → team-id map (NFL/NBA/MLB/NHL)
+├── injected/             — Scripts injected into scout.yahoo.com for the inline Scout embed (see SCOUT_EMBED.md)
+│   ├── scout-bridge.js
+│   ├── scout-harvest.js
+│   └── scout-mainworld.js
+├── icons/
+│   ├── icon16.png
+│   ├── icon48.png
+│   └── icon128.png
+└── Reference docs (see "Related Documents" below): ROADMAP.md, PROPERTY_APIS.md, SEARCH_API.md,
+    SCOUT_EMBED.md, SCOUT_FAILURE.md, SCOUT_MAINWORLD.md, SCOUT_OUTREACH.md, WATCH_AND_SHOP.md, CHANGELOG.md
 ```
 
 ---
@@ -504,13 +535,13 @@ CaaS returns the entire article in every response. There is currently **no param
 
 ## Potential Enhancements
 
-Yahoo Content Guide currently focuses on news articles, but the page-reading and search architecture could extend to other content types across Yahoo's ecosystem:
+Yahoo Everywhere started focused on news articles, but the page-reading and search architecture has already extended to other content types across Yahoo's ecosystem, and could go further:
 
 | Enhancement | Description | Needs Internal API? | Status |
 |---|---|---|---|
 | **Product pages** | Surface Yahoo reviews, deals, and comparisons when browsing retailer or review sites | No | Planned |
-| **Sports pages** | Connect to Yahoo Sports for live scores, fantasy insights, and game recaps | Yes (Sports API) | Planned |
-| **Finance/stock pages** | Deep link to Yahoo Finance for stock quotes, analyst ratings, and earnings coverage | Yes (Finance API) | Planned |
+| **Sports pages** | Team score cards, standings, live/trending games, editorial trending headlines | Yes (Sports API) | **Shipped — see "Property Tiles" above** |
+| **Finance/stock pages** | Ticker price, change, 52-week range, market cap, news | Yes (Finance API) | **Shipped — see "Property Tiles" above** |
 | **Wikipedia** | Surface recent Yahoo News coverage on the topic, bridging reference content with current events | No | Planned |
 | **Podcast pages** | Detect podcast episode/show pages on Spotify, Apple Podcasts, Overcast, Pocket Casts, Castro, Podbean. Extracts show name from JSON-LD `PodcastEpisode`/`PodcastSeries` or `og:site_name`. Shows "Current episode" label and searches Yahoo for related coverage. | No | **Shipped v0.10.1** |
 | **CaaS premium tier detection** | Badges Yahoo results as "Premium" or "Free Premium" using `contentMeta.contentTags.normalizedTags.yfinance.premium` from CaaS. Zero additional API calls — field already in enrichment response. | No (field already in CaaS response) | **Shipped v0.10.1** |
@@ -529,15 +560,17 @@ Yahoo Content Guide currently focuses on news articles, but the page-reading and
 
 ## Installation
 
-No build step or dependencies required — the extension is plain JS/HTML/CSS.
+No build step or dependencies required — the extension is plain JS/HTML/CSS, loaded unpacked.
 
-1. Download and unzip the `yahoo-article-finder` folder
+1. Clone the repo: `git clone https://github.com/imcconchie_yahoo/yahoo-everywhere-extension.git`
 2. Open Chrome and navigate to `chrome://extensions`
 3. Enable **Developer mode** (toggle in the top right)
 4. Click **Load unpacked**
-5. Select the unzipped `yahoo-article-finder` folder
-6. The Yahoo Content Guide icon will appear in your toolbar — click it to open the side panel on any article
+5. Select the cloned repo folder
+6. The Yahoo Everywhere icon will appear in your toolbar — click it to open the side panel on any article, or open a new tab to see the start-page dashboard
+
+After pulling new changes, click the reload icon on the extension's card in `chrome://extensions` (an already-open side panel needs to be closed and reopened to pick up the new code — a stale panel can otherwise keep running the previous version's JS).
 
 ---
 
-*Yahoo Content Guide v0.20.0 — Built with Claude Code*
+*Yahoo Everywhere — Built with Claude Code*
