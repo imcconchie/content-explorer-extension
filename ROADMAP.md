@@ -79,6 +79,8 @@ Post-v1 candidates to revisit if the extension gets traction:
 
 **Explicitly ruled out (not a post-v1 candidate):** a right-panel widget overlay on yahoo.com pages, like Homepage 3.1.4's own — decided against building this in any form.
 
+**Deferred, not ruled out:** a Safari port. Safari's Web Extensions API has no side-panel/sidebar equivalent — the core "stays open while you browse" interaction this product is built around has no direct home there; a real port would mean either a popover (click-to-open, closes on click-away — a regression from today's side panel) or a native macOS companion app (a much bigger project, not a conversion). Given Safari's market share, skipping for now rather than building either — revisit if there's a concrete need.
+
 Phase 1 property tiles — styling + News NCP deferred:
 - **Finance + Sports tile visual polish.** Functional as of v0.1.14 but the styling needs a cleanup pass in a future rev (spacing, typography, dark-mode balance, news-item treatment). Data layer + structure are settled; this is purely visual.
 
