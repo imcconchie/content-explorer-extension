@@ -315,6 +315,17 @@
     .pt-finance-row-change { font-size: 12px; font-weight: 600; white-space: nowrap; }
     .pt-finance-row-change.pt-up { color: #00873c; }
     .pt-finance-row-change.pt-down { color: #d5000b; }
+
+    /* Finance tile: collapsed by default to the compact row above, expanded
+       via native <details> to reveal 52W range/market cap/news/link. */
+    .pt-finance-summary { display: flex; align-items: center; gap: 8px; list-style: none; cursor: pointer; }
+    .pt-finance-summary::-webkit-details-marker { display: none; }
+    .pt-finance-summary .pt-finance-row { flex: 1; min-width: 0; background: none; border: none; padding: 0; }
+    .pt-finance-chevron { flex-shrink: 0; }
+    .pt-finance[open] .pt-finance-chevron { transform: rotate(90deg); }
+    .pt-finance-body { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--color-border); }
+    .pt-finance-body .pt-tile-stats { margin-top: 0; }
+
     .pt-tile {
       background: var(--color-bg-surface);
       border: 1px solid var(--color-border);

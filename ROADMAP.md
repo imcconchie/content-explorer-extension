@@ -13,7 +13,7 @@ Related documents:
 
 Repository facts:
 - Remote: `https://github.com/imcconchie_yahoo/yahoo-everywhere-extension` — repo name carries an `-extension` suffix because `yahoo-everywhere` was taken by an unrelated project; the product name stays "Yahoo Everywhere".
-- Local checkout: `~/Documents/DEV/yahoo-everywhere` (matches product name, not repo name).
+- Local checkout: `~/Documents/DEV/yahoo-everywhere-extension` (a second, stale clone at `~/Documents/DEV/yahoo-everywhere` was deleted 2026-07-23 once this one was confirmed up to date).
 - History was started fresh on GitHub's init commit + one "Import yahoo-content-guide@d8f9be7 shell" commit — pre-fork yahoo-content-guide history remains intact in `~/Documents/DEV/yahoo-content-guide` for reference and rollback.
 
 ## Now (in progress)
@@ -21,8 +21,9 @@ Repository facts:
 - **Phase 3 (UI refinement) underway, on top of Phase 2 (`v0.2.0`) + the paywall-label toggle (`v0.2.4`).** Kicked off with a live visual review of Phase 1's Finance/Sports tiles (chrome-devtools + mocked `fetchPropertyTiles` payloads) across light/dark themes and all three League/Games empty states. Two fixes shipped at `v0.2.5`:
   - **Fixed a real ordering race**, not just a cosmetic nit: `appendStatus()` (the "No matches found on Yahoo News" banner and other status text) was a blind `contentEl.appendChild()`, while the bottom "Search Yahoo for more" pill has its own explicit "always stay last child" logic — since both are independent async callbacks writing into the same container, whichever resolved last decided the final visual order, and the status banner could land above or below the search bar from run to run. Fixed via a shared `appendToContent()` helper that inserts ahead of the pill's slot when present.
   - **Made "Trending in Sports" compact**: it previously reused the full thumbnail + source-badge result-card (same as Go Deeper/Related/Other), which read as a lot of repeated chrome for a quick-skim headline list, especially since every row's "via Yahoo" badge was redundant under a header that's already all-Yahoo. Now single-line headline rows with just title + comment count (still enriched via the existing NCP pass), no thumbnail fetch.
-  - Everything else from the review held up clean in both themes: color-coded tile borders, the League/Games tab widget, the live-game indicator, and all three empty states ("No games in play right now" / "No standings available yet" / "Offseason").
+  - Everything else from the review held up clean in both themes: the League/Games tab widget, the live-game indicator, and all three empty states ("No games in play right now" / "No standings available yet" / "Offseason").
   - Still open from the review, not yet decided: whether the offseason fallback tile's plain-link headline list should be brought in line with the rest of the panel's styling, or is fine as a deliberately lighter-weight fallback.
+- **Follow-on design tweaks from Iain, after the review:** property tiles' per-type accent-colored left border removed (all tiles now share one neutral border; headers carry the type distinction instead), and the Finance tile is now collapsed by default to the compact ticker/price/change row with a disclosure arrow to expand for 52W range/market cap/news/link (`v0.2.7`). Panel typeface also switched to Yahoo's own `YA Sans VF` (`v0.2.6`, sourced from yahoo.com's own CDN).
 - **Iain's homework:** the Search API v3 proxy decision + Curtis Holland conversation are still explicitly Phase 5 work, not blocking anything before then.
 
 ## Shipped

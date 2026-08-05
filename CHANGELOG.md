@@ -6,7 +6,13 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.6`.
+Nothing pending — `main` is caught up through `v0.2.7`.
+
+## [0.2.7] - 2026-08-05
+
+### Changed
+- Finance tile is now collapsed by default to the same compact ticker/price/change row used in the new-tab dashboard, with a disclosure arrow to expand for the 52W range, market cap, news headlines, and "View on Yahoo Finance" link — keeps the at-a-glance density of the mini card without losing the links.
+- Property tiles (Finance/Sports) no longer have a per-type accent-colored left border — all tiles share one neutral border, with headers carrying the type distinction instead. (This landed in an untagged commit on 2026-08-04; noting it here since it was missed at the time.)
 
 ## [0.2.6] - 2026-08-05
 
