@@ -3,10 +3,29 @@
 <head>
   <meta charset="utf-8">
   <script src="theme-boot.js"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://s.yimg.com" crossorigin>
   <style>
+    @font-face {
+      font-family: "YA Sans VF";
+      font-style: normal;
+      font-weight: 1 1000;
+      src: url("https://s.yimg.com/bw/fonts/yas-latin1-normal-no-italic-vf.woff2") format("woff2-variations");
+    }
+
+    @font-face {
+      font-family: "Centra No2";
+      font-style: normal;
+      font-weight: 700;
+      src: url("https://s.yimg.com/bw/fonts/centra-no2-bold.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Centra No2";
+      font-style: normal;
+      font-weight: 800;
+      src: url("https://s.yimg.com/bw/fonts/centra-no2-extrabold.woff2") format("woff2");
+    }
+
     /* === Theme tokens ===
        Light defaults live on :root. Dark overrides under [data-theme="dark"]
        on <html>. JS in sidepanel.js sets/removes the attribute based on the
@@ -213,7 +232,7 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
-      font-family: "Inter Tight", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: "YA Sans VF", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       font-size: 14px;
       color: var(--color-text-primary);
       background: var(--color-bg-page);

@@ -6,7 +6,13 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.5`.
+Nothing pending — `main` is caught up through `v0.2.6`.
+
+## [0.2.6] - 2026-08-05
+
+### Changed
+- Panel typeface switched from Google Fonts' Inter Tight to Yahoo's own house font, `YA Sans VF` (hosted on `s.yimg.com`, same CDN yahoo.com itself loads it from) — fallback stack unchanged.
+- Added `Centra No2` bold/extrabold `@font-face` declarations for future bolder-headline treatments. Not yet applied to any element.
 
 ## [0.2.5] - 2026-08-04
 
