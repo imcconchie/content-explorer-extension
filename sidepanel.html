@@ -459,10 +459,42 @@
     .pt-trending-standalone { --pt-accent: #7d2eff; }
     .pt-trending-standalone .pt-trending-accordion { border-top: none; margin: 0 -14px; }
 
-    /* Items are real .result-item cards (see ytBuildTrendingItems) — same
-       thumbnail + source-badge + headline style as Go Deeper/Related/Other
-       results, so no bespoke row styling needed here. */
-    .pt-trending-items .result-item:last-child { margin-bottom: 0; }
+    /* Compact headline rows (see ytBuildTrendingItems) — deliberately
+       lighter than the Go Deeper/Related/Other result-item cards (no
+       thumbnail, no source badge): this is a quick-skim list under a
+       "Trending in Sports" header that's already all-Yahoo, so repeating
+       a thumbnail + "via Yahoo" badge on every row was redundant chrome. */
+    .pt-trending-headline {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 0;
+      text-decoration: none;
+      color: var(--color-text-primary);
+      border-bottom: 1px solid var(--color-border);
+    }
+    .pt-trending-items .pt-trending-headline:last-child { border-bottom: none; padding-bottom: 0; }
+    .pt-trending-headline:hover .pt-trending-headline-title { text-decoration: underline; }
+    .pt-trending-headline-title {
+      flex: 1;
+      min-width: 0;
+      font-size: 12.5px;
+      font-weight: 500;
+      line-height: 1.35;
+    }
+    .pt-trending-headline-comments {
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--color-text-disabled);
+      white-space: nowrap;
+    }
+    .pt-trending-headline-comments.has-comments { color: var(--color-text-secondary); }
+    .pt-trending-headline-comments.loading { opacity: 0.6; }
 
     .header-actions {
       flex-shrink: 0;

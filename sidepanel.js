@@ -2062,11 +2062,22 @@ function updateArticlePartnerInfo(source) {
   card.appendChild(div);
 }
 
+// Both appendStatus() and appendLoading() race against the bottom search
+// pill (see its "stays last child" logic) — the pill's own render can land
+// before or after these, depending on which async callback resolves last.
+// Insert ahead of the pill's slot when it's already there so status text
+// never ends up stuck below "Search Yahoo for more".
+function appendToContent(el) {
+  const slot = document.getElementById("bottom-search-pill-slot");
+  if (slot) contentEl.insertBefore(el, slot);
+  else contentEl.appendChild(el);
+}
+
 function appendStatus(type, text) {
   const div = document.createElement("div");
   div.className = `status ${type}`;
   div.innerHTML = `<span>${text}</span>`;
-  contentEl.appendChild(div);
+  appendToContent(div);
 }
 
 function appendLoading(text) {
@@ -2074,7 +2085,7 @@ function appendLoading(text) {
   div.className = "status loading";
   div.id = "search-loading";
   div.innerHTML = `<div class="spinner"></div><span>${text}</span>`;
-  contentEl.appendChild(div);
+  appendToContent(div);
 }
 
 function removeLoading() {

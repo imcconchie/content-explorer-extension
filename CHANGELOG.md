@@ -6,7 +6,15 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.4`.
+Nothing pending — `main` is caught up through `v0.2.5`.
+
+## [0.2.5] - 2026-08-04
+
+### Changed
+- "Trending in Sports" headlines now render as compact single-line rows (title + comment count) instead of the full thumbnail + source-badge result-card — less repeated chrome for what's meant to be a quick-skim list.
+
+### Fixed
+- Status banners (e.g. "No matches found on Yahoo News") could render either above or below the "Search Yahoo for more" bar depending on which of two independent async callbacks resolved last. Now always inserted ahead of the search bar.
 
 ## [0.2.4] - 2026-07-14
 
