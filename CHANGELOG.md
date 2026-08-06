@@ -6,7 +6,13 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.12`.
+Nothing pending — `main` is caught up through `v0.2.13`.
+
+## [0.2.13] - 2026-08-06
+
+### Added
+- `extractPageMetadata()`'s TikTok branch now captures video duration (`item.video.duration`, plain seconds) and `videoTopics` — TikTok's own related-search suggestions for the specific video (`item.suggestedWords`), confirmed live to be genuinely on-topic keywords even when the caption itself is short/hashtag-free (a real video with caption "Every time" and zero hashtags still surfaced "heat aggression", "heat aggression science", "heat exhaustion"). Same duration capture added for YouTube (`VideoObject.duration`, parsed from ISO 8601). `buildScoutQuestion()` now folds topics into the Scout question as a fallback when hashtags are empty, rather than leaving Scout with just a bare caption.
+- Investigated whether real comment text is capturable for extra context (Iain's ask) — confirmed live it is not, passively: `itemStruct.comments` is always empty in the page's own hydration payload, and no comment-fetch network request fires until the user manually clicks to open the comment panel (which would need its own, likely session-gated, API call). Not pursued further.
 
 ## [0.2.12] - 2026-08-05
 

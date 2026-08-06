@@ -233,7 +233,7 @@ function syncCardHeight() {
 let currentTabId = null;
 let currentUrl = null;
 let currentCleanTitle = "";
-let currentVideoContext = null; // { platform, creator, hashtags } when on a YouTube/TikTok video, else null
+let currentVideoContext = null; // { platform, creator, hashtags, topics } when on a YouTube/TikTok video, else null
 let lastTikTokFeedAwemeId = null; // Dedup guard for renderTikTokFeedVideo — see tiktokFeedVideoChanged handler
 // Per-video synthetic permalink for whichever TikTok "For You" feed video is
 // currently rendered. Deliberately kept SEPARATE from `currentUrl` — do not
@@ -710,7 +710,7 @@ function extractPageMetadata() {
   const isYouTube = /^(youtube\.com|m\.youtube\.com|youtu\.be)$/i.test(hostname);
   const isTikTok = hostname === "tiktok.com";
   const isVideoPost = isYouTube || isTikTok;
-  let videoPlatform = null, videoCreator = "", videoUploadDate = null, videoHashtags = [], videoStats = null, videoCaption = "";
+  let videoPlatform = null, videoCreator = "", videoUploadDate = null, videoHashtags = [], videoStats = null, videoCaption = "", videoDuration = null, videoTopics = [];
 
   if (isYouTube) {
     videoPlatform = "YouTube";
@@ -731,6 +731,12 @@ function extractPageMetadata() {
           videoCaption = d.description || "";
           videoUploadDate = d.uploadDate || null;
           if (d.author) videoCreator = typeof d.author === "string" ? d.author : (d.author.name || "");
+          // schema.org ISO 8601 duration (e.g. "PT19M56S") — confirmed live
+          // on a real YouTube VideoObject block.
+          if (d.duration) {
+            const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(d.duration);
+            if (m) videoDuration = (parseInt(m[1] || 0, 10) * 3600) + (parseInt(m[2] || 0, 10) * 60) + parseInt(m[3] || 0, 10);
+          }
           const stats = {};
           for (const s of [].concat(d.interactionStatistic || [])) {
             const type = s.interactionType || "";
@@ -769,6 +775,19 @@ function extractPageMetadata() {
             comments: item.stats.commentCount, shares: item.stats.shareCount,
           };
         }
+        if (item.video?.duration) videoDuration = item.video.duration; // already plain seconds
+        // TikTok's own related-search suggestions for this specific video —
+        // confirmed live to be real, on-topic keywords (e.g. a video about
+        // heat making animals aggressive surfaced "heat aggression",
+        // "heat aggression science", "heat exhaustion") even when the
+        // caption itself is short and hashtag-free. Better topic signal for
+        // entity detection/Scout than the caption alone in that case.
+        // NOTE: real comment text is NOT capturable here — confirmed live
+        // that itemStruct.comments is always empty in this payload and no
+        // comment-fetch network request fires until the user actually
+        // clicks to open the comment panel (which needs its own, likely
+        // session-gated, API call) — out of scope for passive extraction.
+        if (Array.isArray(item.suggestedWords)) videoTopics = item.suggestedWords.filter(Boolean);
       }
     } catch {}
     // Fallbacks if the hydration payload is missing/reshaped: caption text
@@ -1247,7 +1266,7 @@ function extractPageMetadata() {
 
   const description = (isVideoPost && videoCaption) ? videoCaption : (ogDesc || "");
 
-  return { title, titleCandidates, description, bodyExcerpt, url: window.location.href, source, author, isPaywalled, isMetered, sharedUrl, isSocialMedia, isPostBased, isPodcast, isPodcastShow, podcastShowName: podcastShowName || null, podcastGuests, commentCount, commentCountFound, isVideoPost, videoPlatform, videoCreator, videoUploadDate, videoHashtags, videoStats };
+  return { title, titleCandidates, description, bodyExcerpt, url: window.location.href, source, author, isPaywalled, isMetered, sharedUrl, isSocialMedia, isPostBased, isPodcast, isPodcastShow, podcastShowName: podcastShowName || null, podcastGuests, commentCount, commentCountFound, isVideoPost, videoPlatform, videoCreator, videoUploadDate, videoHashtags, videoStats, videoDuration, videoTopics };
 }
 
 async function init() {
@@ -1461,7 +1480,7 @@ async function init() {
   // currentCleanTitle module-state pattern so the later showScoutTopBar
   // call sites that only have a cached title still get richer context.
   currentVideoContext = metadata.isVideoPost
-    ? { platform: metadata.videoPlatform, creator: metadata.videoCreator, hashtags: metadata.videoHashtags }
+    ? { platform: metadata.videoPlatform, creator: metadata.videoCreator, hashtags: metadata.videoHashtags, topics: metadata.videoTopics }
     : null;
 
   // If this URL had a Scout overview when we last left it, reattach it
@@ -4293,11 +4312,18 @@ function buildScoutQuestion(title, pageUrl) {
   // to work with than on an article (no body text to fall back on), so
   // creator + hashtags (real signal, not just the page title) get folded in.
   if (currentVideoContext && clean) {
-    const { platform, creator, hashtags } = currentVideoContext;
+    const { platform, creator, hashtags, topics } = currentVideoContext;
     const who = creator ? ` from ${creator}` : "";
     const tags = hashtags?.length ? ` (${hashtags.slice(0, 5).map((h) => "#" + h).join(" ")})` : "";
+    // Topics (TikTok's own related-search suggestions for this video) only
+    // supplement when there are no hashtags — real case: a video with a
+    // near-empty caption and zero hashtags still had genuinely on-topic
+    // suggested words ("heat aggression", "heat exhaustion") that hashtags
+    // would have provided if present. Redundant noise when hashtags already
+    // cover it, so it's an either/or, not both.
+    const topicsPart = (!hashtags?.length && topics?.length) ? ` — about: ${topics.slice(0, 4).join(", ")}` : "";
     const urlPart = pageUrl ? `: ${pageUrl}` : "";
-    return `Tell me more about this ${platform} video${who}: "${clean}"${tags}${urlPart}`;
+    return `Tell me more about this ${platform} video${who}: "${clean}"${tags}${topicsPart}${urlPart}`;
   }
 
   if (clean && pageUrl) return `Tell me more about ${clean}: ${pageUrl}`;
@@ -4509,6 +4535,11 @@ function renderTikTokFeedVideo(video) {
       favorites: parseAbbreviatedCount(video.stats.favorites),
       shares: parseAbbreviatedCount(video.stats.shares),
     } : null,
+    // Not available from a feed item's own container DOM (unlike the
+    // permalink-page hydration payload) — left null/empty rather than
+    // guessed at.
+    videoDuration: null,
+    videoTopics: [],
   };
 
   // Reset UI exactly like init() does for a real navigation.
@@ -4534,7 +4565,7 @@ function renderTikTokFeedVideo(video) {
 
   // Cache video context for buildScoutQuestion — mirrors init()'s own
   // currentVideoContext assignment right after showArticleInfo.
-  currentVideoContext = { platform: "TikTok", creator, hashtags: metadata.videoHashtags };
+  currentVideoContext = { platform: "TikTok", creator, hashtags: metadata.videoHashtags, topics: metadata.videoTopics };
 
   // TikTok feed videos are never paywalled — flip the "checking" badge
   // straight to Free instead of leaving it in its initial invisible
