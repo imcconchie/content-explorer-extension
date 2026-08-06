@@ -6,7 +6,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.11`.
+Nothing pending — `main` is caught up through `v0.2.12`.
+
+## [0.2.12] - 2026-08-05
+
+### Fixed
+- Paywall/"Free"/"Limited"/"Paywall" badge no longer appears on YouTube/TikTok "Current video" cards. `showArticleInfo()` now skips rendering it entirely whenever `metadata.isVideoPost` is true, regardless of the `showPaywallBadge` setting — a "Free" badge on a YouTube video made no sense, since the badge is about subscription-content gating, a concept that doesn't map onto a video platform page. Checked for a real false-positive risk before touching detection itself: ran the actual `extractPageMetadata()` paywall-detection code live against a real YouTube video (Rick Astley's "Never Gonna Give You Up") and a real TikTok video (a Khaby Lame clip) — `isPaywalled`/`isMetered` both resolved `false` on both, even though YouTube's own gated-actions overlay (`ytp-gated-actions-overlay`) does happen to collide with the `[class*="gate"]` selector (it just doesn't carry any of the corroborating "N of M free articles" text the detector requires). No evidence of a real false positive, so detection logic was left untouched — only the badge render needed suppressing. `syncSectionFreeBadges()`'s Go Deeper/Related "Free" section badges only show when the article-card badge is locked/limited, so they're covered by this same fix with no separate change needed.
 
 ## [0.2.11] - 2026-08-05
 
