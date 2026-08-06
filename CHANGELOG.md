@@ -6,7 +6,13 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.14`.
+Nothing pending — `main` is caught up through `v0.2.15`.
+
+## [0.2.15] - 2026-08-06
+
+### Fixed
+- **"Related on Yahoo" showed unrelated junk on thin-title pages** — real case: a Reddit post titled "saw this on my ceiling ?!?!?" reduced to just 2 keywords (`saw`, `ceiling`) after stop-word stripping, and `scoreRelevance()`'s "related" tier only required a single shared word >4 chars — so any article containing "ceiling" (ceiling fan care, sports "high ceiling" metaphors, mold removal) passed as a false match, none of them actually about the post's content. Fixed by requiring the match to cover the *entire* original keyword set when that set is very small (≤2 words) — a rich 4-6-keyword article title (the normal case) is unaffected, verified with both the exact failure case and a normal-article regression check.
+- Confirms `v0.2.14`'s Reddit post-body DOM capture is working live — Scout is now producing on-topic answers from real post content (verified against a real post), which is what surfaced this separate search-relevance bug in the first place: Scout's answer and the search results were visibly about different things.
 
 ## [0.2.14] - 2026-08-06
 

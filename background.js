@@ -685,6 +685,16 @@ function scoreRelevance(title, url, originalWords) {
 
   // Related: shares at least 1 distinctive word (>4 chars)
   if (matches >= 1) {
+    // Guard against thin original queries — real case: a Reddit post titled
+    // "saw this on my ceiling ?!?!?" reduces to just {"saw", "ceiling"}
+    // after stop-word stripping (2 keywords total). A single incidental
+    // match on "ceiling" alone then passed this tier against completely
+    // unrelated results (ceiling fan care tips, sports "ceiling" metaphors,
+    // mold removal) — one common word matching one common word isn't real
+    // signal the way it is against a normal 4-6-keyword article title. Only
+    // kicks in when there's barely anything to match against; a rich title
+    // still only needs matches>=1 as before.
+    if (originalWords.size <= 2 && matches < originalWords.size) return "none";
     const sharedLongWords = words.filter(
       (w) => w.length > 4 && originalWords.has(w)
     ).length;
