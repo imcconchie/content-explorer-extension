@@ -1083,6 +1083,40 @@ async function fetchLinkPreviewMeta(url) {
   });
 }
 
+// Real tweet text/author/stats via Twitter's public syndication API — the
+// same no-auth endpoint fetchOgImage above already uses for tweet media
+// thumbnails, extended here to also read the tweet's own text. This is the
+// ONLY reliable source for a tweet's real content: X's DOM classes are
+// heavily obfuscated/dynamic, and calling this endpoint from the tweet's own
+// page context gets CORS-blocked (confirmed live) — it only works from here,
+// the extension's own background context.
+async function fetchTweetData(tweetId) {
+  const cacheKey = "tweet:" + tweetId;
+  const cached = cacheGet(searchCache, cacheKey);
+  if (cached) return cached.tweet;
+
+  return deduplicatedFetch(cacheKey, async () => {
+    try {
+      const resp = await fetchWithTimeout(`https://cdn.syndication.twimg.com/tweet-result?id=${tweetId}&token=x`, {}, 5000);
+      if (!resp) { cacheSet(searchCache, cacheKey, { tweet: null }); return null; }
+      const data = await resp.json();
+      if (!data?.text) { cacheSet(searchCache, cacheKey, { tweet: null }); return null; }
+      const tweet = {
+        text: data.text,
+        authorName: data.user?.name || "",
+        authorHandle: data.user?.screen_name || "",
+        favoriteCount: data.favorite_count || 0,
+        createdAt: data.created_at || null,
+      };
+      cacheSet(searchCache, cacheKey, { tweet });
+      return tweet;
+    } catch {
+      cacheSet(searchCache, cacheKey, { tweet: null });
+      return null;
+    }
+  });
+}
+
 // --- Yahoo Trending ---
 // Scrapes https://www.yahoo.com/trending/ for the top trending articles to show
 // on start pages / new tab where no article can be analyzed.
@@ -1461,6 +1495,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === "fetchLinkPreview") {
     fetchLinkPreviewMeta(request.url)
       .then((data) => sendResponse(data))
+      .catch(() => sendResponse(null));
+    return true;
+  }
+
+  if (request.action === "fetchTweetData") {
+    fetchTweetData(request.tweetId)
+      .then((tweet) => sendResponse(tweet))
       .catch(() => sendResponse(null));
     return true;
   }

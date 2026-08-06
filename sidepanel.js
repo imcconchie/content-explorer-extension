@@ -867,6 +867,21 @@ function extractPageMetadata() {
     }
   }
 
+  // Reddit post body text — the generic bodyExcerpt scan further below
+  // targets article/story-body wrappers that Reddit's own post pages don't
+  // have, so a text post's actual selftext was being silently dropped
+  // (thumbnail/link posts have no body text to capture either way).
+  // NOT independently live-verified against the real site in this pass
+  // (environment restrictions blocked reaching reddit.com directly) — this
+  // covers both the current shreddit-web-component UI (custom element with
+  // a dedicated text-body slot) and old.reddit.com as a fallback, but please
+  // confirm against a real post before relying on it.
+  let redditPostText = "";
+  if (hostname === "reddit.com") {
+    const el = document.querySelector('shreddit-post [slot="text-body"], [data-post-click-location="text-body"], .usertext-body .md');
+    redditPostText = el?.textContent?.trim() || "";
+  }
+
   let isPaywalled = false;
   let isMetered = false;
 
@@ -1263,10 +1278,62 @@ function extractPageMetadata() {
     }
   } catch {}
   if (isVideoPost && !bodyExcerpt) bodyExcerpt = videoCaption.slice(0, 2500);
+  if (redditPostText && !bodyExcerpt) bodyExcerpt = redditPostText.slice(0, 2500);
 
-  const description = (isVideoPost && videoCaption) ? videoCaption : (ogDesc || "");
+  const description = (isVideoPost && videoCaption) ? videoCaption : (redditPostText || ogDesc || "");
 
   return { title, titleCandidates, description, bodyExcerpt, url: window.location.href, source, author, isPaywalled, isMetered, sharedUrl, isSocialMedia, isPostBased, isPodcast, isPodcastShow, podcastShowName: podcastShowName || null, podcastGuests, commentCount, commentCountFound, isVideoPost, videoPlatform, videoCreator, videoUploadDate, videoHashtags, videoStats, videoDuration, videoTopics };
+}
+
+// Enriches a Social/Post-mode metadata object in place with real content a
+// passive DOM read can't reliably get, via background.js's fetch helpers.
+// Two independent enrichments, either or both may apply to the same post:
+//
+// 1. Real tweet text (X/Twitter only, so far) — confirmed live that a
+//    tweet's own DOM classes are heavily obfuscated/dynamic and calling
+//    Twitter's public syndication API from the tweet's own page gets
+//    CORS-blocked, so this has to go through background.js instead (see
+//    fetchTweetData there). Overwrites the thin passive title/description
+//    with the real tweet text when available.
+//
+// 2. Shared-link prioritization — a post that's just sharing a link (see
+//    sharedUrl in extractPageMetadata) is usually "about" that link more
+//    than it's about itself, so the linked page's real title makes for a
+//    much better search query / Scout question than generic tweet/post
+//    text. Reuses fetchLinkPreviewMeta via the existing getLinkPreviewData
+//    helper (same one already used for Scout's own link-preview cards) —
+//    no new fetch code, just a new caller. The post's OWN text is kept as
+//    supplementary description rather than discarded outright, since a
+//    poster's own commentary can carry real signal too (e.g. "wild that
+//    $NVDA did this" quoting a chart) — folds both into entity detection.
+async function enrichSocialPostMetadata(metadata, pageUrl) {
+  try {
+    const host = new URL(pageUrl).hostname.replace("www.", "");
+    if (host === "x.com" || host === "twitter.com") {
+      const tweetIdMatch = pageUrl.match(/\/status\/(\d+)/);
+      if (tweetIdMatch) {
+        const tweet = await chrome.runtime.sendMessage({ action: "fetchTweetData", tweetId: tweetIdMatch[1] });
+        if (tweet?.text) {
+          metadata.description = tweet.text;
+          metadata.bodyExcerpt = tweet.text.slice(0, 2500);
+          metadata.title = tweet.text.split("\n")[0].slice(0, 150);
+          if (!metadata.author && tweet.authorName) metadata.author = tweet.authorName;
+        }
+      }
+    }
+  } catch {}
+
+  if (metadata.sharedUrl) {
+    try {
+      const preview = await getLinkPreviewData(metadata.sharedUrl);
+      if (preview?.title) {
+        const ownText = metadata.description || "";
+        metadata.title = preview.title;
+        metadata.description = [preview.description, ownText].filter(Boolean).join(" — ");
+        metadata.bodyExcerpt = metadata.description.slice(0, 2500);
+      }
+    } catch {}
+  }
 }
 
 async function init() {
@@ -1283,6 +1350,17 @@ async function init() {
   // an unrelated earlier session).
   currentTikTokFeedVideoUrl = null;
   lastTikTokFeedAwemeId = null;
+
+  // Same staleness problem as the TikTok guards above, for buildScoutQuestion's
+  // video-specific phrasing: currentVideoContext was only ever cleared by the
+  // main article-flow branch re-setting it, so any early-return branch (retail,
+  // blocked, feed, Google Workspace) left a PREVIOUS page's video context
+  // sitting there — surfaced concretely by giving retail pages their own Scout
+  // entry point, which would otherwise have inherited "this YouTube video"
+  // phrasing from whatever video the user was on before navigating to a
+  // product page. Reset unconditionally here; the video-post branch re-sets
+  // it later in this same function when applicable.
+  currentVideoContext = null;
 
   // Detach the current URL's scout DOM before wiping so it can be
   // reattached if the user returns to this URL (e.g. after clicking a
@@ -1439,6 +1517,20 @@ async function init() {
   }
   if (thisInit !== initId) return;
 
+  // Social/Post mode enrichment — the passive DOM capture extractPageMetadata
+  // just did is unreliable on these sites (a tweet's real text isn't
+  // reliably in the DOM at all; a shared-link post is usually "about" the
+  // link, not itself). Needs its own async round-trip through background.js
+  // (real tweet text requires calling Twitter's syndication API, which is
+  // CORS-blocked from the tweet's own page — confirmed live — so it can only
+  // be fetched from the extension's background context, not inside
+  // extractPageMetadata itself). Runs before the title-quality gate below so
+  // an enriched title/description can still pass it.
+  if (metadata && (metadata.isPostBased || metadata.isSocialMedia)) {
+    await enrichSocialPostMetadata(metadata, tab.url);
+    if (thisInit !== initId) return;
+  }
+
   // Remove loading status
   document.getElementById("status")?.remove();
 
@@ -1450,6 +1542,18 @@ async function init() {
   // article-like for this path.
   if (retailSite) {
     loadPropertyTiles(metadata?.title || "", metadata?.description || "", metadata?.bodyExcerpt || "");
+    // Scout entry point scoped to the page's own title (the product on a
+    // real product page) rather than the company-news search below —
+    // retail pages previously had no Scout access at all. Own small card
+    // since there's no .article-info here (skipped by this branch on
+    // purpose) for showScoutTopBar to attach to by default.
+    if (metadata?.title) {
+      const scoutCard = document.createElement("div");
+      scoutCard.className = "feed-message-card compact";
+      scoutCard.innerHTML = `<p class="feed-message-sub">Have a question about this?</p>`;
+      contentEl.appendChild(scoutCard);
+      showScoutTopBar(metadata.title, tab.url, scoutCard);
+    }
     showRetailCompanyNews(retailSite.name);
     return;
   }

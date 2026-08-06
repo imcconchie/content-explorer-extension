@@ -6,7 +6,17 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.13`.
+Nothing pending — `main` is caught up through `v0.2.14`.
+
+## [0.2.14] - 2026-08-06
+
+### Added
+- **Social/Post mode now captures real content** instead of relying on the generic article-body selector, which returns empty on these sites' actual DOM (confirmed live). X/Twitter: real tweet text, author, and stats via Twitter's public syndication API (`cdn.syndication.twimg.com`) — the same no-auth endpoint already used for tweet thumbnails, extended to also read the tweet's own text. Confirmed live this API call is CORS-blocked from the tweet's own page, so it runs from `background.js` via a new `fetchTweetData` message, not inside `extractPageMetadata`. Reddit: DOM-based post-body capture — **not independently live-verified** (environment restrictions blocked reaching reddit.com directly); please confirm the selectors still match a real post.
+- **Shared-link posts now prioritize the linked article** over the wrapper post's own (often much thinner) text — reuses the existing `fetchLinkPreviewMeta`/`getLinkPreviewData` helper (no new fetch code) already used for Scout's own link-preview cards. The post's own text is kept as supplementary description rather than discarded, since a poster's own commentary can carry real signal too.
+- **Commerce/retail pages now have a Scout entry point**, scoped to the product's own page title rather than the company-news search those pages already run — retail pages previously had zero Scout access.
+
+### Fixed
+- `currentVideoContext` (drives `buildScoutQuestion`'s video-specific phrasing) was never reset between pages — surfaced by the new retail Scout entry point, which would have inherited "tell me about this YouTube video" phrasing left over from a previous video page. Now reset unconditionally at the top of `init()`.
 
 ## [0.2.13] - 2026-08-06
 
