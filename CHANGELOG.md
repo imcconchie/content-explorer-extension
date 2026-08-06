@@ -6,7 +6,16 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.8`.
+Nothing pending — `main` is caught up through `v0.2.9`.
+
+## [0.2.9] - 2026-08-05
+
+### Added
+- Google Workspace pages (Docs/Sheets/Slides/Drive/Gmail/Calendar/Meet/Forms/Sites/Keep/Chat) are now excluded from article analysis entirely and get a distinct "want a distraction?" message with Yahoo's Mini Crossword embedded directly, instead of the generic feed/homepage treatment.
+- New DNR rule (`dnr_rules.json` id 3) strips `X-Frame-Options`/CSP `frame-ancestors` for the crossword's game-runner iframe — confirmed live that Chrome otherwise blocks the frame outright, since that CSP only allows `*.yahoo.com`/`*.ouryahoo.com` as embedders. Same technique already used for the Scout embed (rule id 2).
+
+### Known issue
+- The crossword's embed URL is an internal/undocumented CloudFront endpoint discovered via network inspection of yahoo.com's own Mini Crossword page, not a published embed API — it can change or rotate without notice. Also **not yet verified end-to-end**: whether the DNR header-strip alone is sufficient for the game to actually load and play once framed, or whether (like Scout's rule 1) the game runner's own outbound requests also need Origin/Referer rewriting. Needs testing with the real unpacked extension loaded in Chrome — the file://+stub sandbox this project tests with can't exercise declarativeNetRequest.
 
 ## [0.2.8] - 2026-08-05
 

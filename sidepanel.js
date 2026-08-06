@@ -1273,6 +1273,21 @@ async function init() {
     return;
   }
 
+  // Google Workspace apps (Docs/Sheets/Slides/Drive/Gmail/Calendar/Meet/etc.)
+  // — the user is clearly working, not reading, so skip analysis entirely
+  // and offer something more useful than "click an article to get started."
+  let isGoogleWorkspace = false;
+  try {
+    const host = new URL(tab.url).hostname;
+    isGoogleWorkspace = /^(docs|sheets|slides|drive|mail|calendar|meet|forms|sites|keep|chat)\.google\.com$/i.test(host);
+  } catch {}
+  if (isGoogleWorkspace) {
+    currentTabId = tab.id;
+    currentUrl = tab.url;
+    showDistractionMessage();
+    return;
+  }
+
   // Retail/e-commerce site (see RETAIL_SITE_NAMES) — computed once here and
   // reused below. Exempted from the feed/homepage/search-page rejection
   // right below (a retail homepage should still get ticker + company news,
@@ -2082,6 +2097,31 @@ function showFeedMessage(isPostBased = false, isPodcastShow = false) {
       <p class="feed-message-sub">Click on ${item} to get started.</p>
     `;
   }
+  contentEl.appendChild(card);
+}
+
+// Google Workspace pages (see isGoogleWorkspace in init()) — the user is
+// working, not reading, so offer a quick break instead of the usual
+// "click an article" message. The embed src is Yahoo's own Puzzmo game
+// runner (found live via network inspection of yahoo.com's Mini Crossword
+// page — it's the same CloudFront-hosted, purpose-built "just the game, no
+// site chrome" endpoint Yahoo itself iframes there, not a page we built
+// ourselves). Framing it from here requires the DNR rule in dnr_rules.json
+// (id 3) to strip its response's `frame-ancestors: https://*.yahoo.com
+// https://*.ouryahoo.com` CSP — confirmed live that without it, Chrome
+// blocks the frame outright. This is an internal/undocumented CloudFront
+// URL, not a published embed API, so it can change or rotate without
+// notice (same caveat as the YouTube/TikTok scraping added earlier).
+function showDistractionMessage() {
+  contentEl.innerHTML = "";
+  const card = document.createElement("div");
+  card.className = "feed-message-card distraction-card";
+  card.innerHTML = `
+    <p class="feed-message-text">Hey, looks like you're busy working on something.</p>
+    <p class="feed-message-sub">Want a distraction? Why not play a word game?</p>
+    <iframe class="distraction-game-frame" src="https://d3ck8t5474n1b5.cloudfront.net/?yahooEmbedClient=1"
+      title="Yahoo Mini Crossword" loading="lazy"></iframe>
+  `;
   contentEl.appendChild(card);
 }
 
