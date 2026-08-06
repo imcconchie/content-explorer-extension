@@ -6,7 +6,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.9`.
+Nothing pending — `main` is caught up through `v0.2.10`.
+
+## [0.2.10] - 2026-08-05
+
+### Fixed
+- Mini Crossword embed from `v0.2.9` rendered as a permanently blank white box — the iframe loaded (DNR rule 3's CSP strip worked as intended), but the Puzzmo game runner never initialized. Root cause: the runner (reverse-engineered from its own JS bundle) requires a postMessage handshake with its parent (`READY` → `READY_DATA` with host/theme config → `READY_GAME_LOADED`, mirrored in yahoo.com's own embedding code) before it renders anything, and both directions of that handshake reject any parent origin that doesn't match `*.yahoo.com`/`*.ouryahoo.com`/`localhost` — checked via `location.ancestorOrigins`/`document.referrer`, native browser properties that no DNR rule or extension-side code can spoof. A side panel's parent origin (`chrome-extension://<id>`) can never satisfy that check, so this isn't fixable by widening the DNR rule the way Scout's embed was (see `SCOUT_MAINWORLD.md`) — confirmed live that the identical iframe URL, loaded with no yahoo.com parent at all, also stays blank with zero follow-up network activity, while the same URL embedded on yahoo.com's own Mini Crossword page renders fine. Replaced the iframe with a "Play Yahoo Mini Crossword" button that opens the real page in a new tab via `chrome.tabs.create`. Removed the now-unused DNR rule 3 (`dnr_rules.json`) along with it.
 
 ## [0.2.9] - 2026-08-05
 

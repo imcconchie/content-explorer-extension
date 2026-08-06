@@ -2102,16 +2102,37 @@ function showFeedMessage(isPostBased = false, isPodcastShow = false) {
 
 // Google Workspace pages (see isGoogleWorkspace in init()) — the user is
 // working, not reading, so offer a quick break instead of the usual
-// "click an article" message. The embed src is Yahoo's own Puzzmo game
-// runner (found live via network inspection of yahoo.com's Mini Crossword
-// page — it's the same CloudFront-hosted, purpose-built "just the game, no
-// site chrome" endpoint Yahoo itself iframes there, not a page we built
-// ourselves). Framing it from here requires the DNR rule in dnr_rules.json
-// (id 3) to strip its response's `frame-ancestors: https://*.yahoo.com
-// https://*.ouryahoo.com` CSP — confirmed live that without it, Chrome
-// blocks the frame outright. This is an internal/undocumented CloudFront
-// URL, not a published embed API, so it can change or rotate without
-// notice (same caveat as the YouTube/TikTok scraping added earlier).
+// "click an article" message.
+//
+// This used to iframe Yahoo's own Puzzmo game-runner endpoint directly
+// (https://d3ck8t5474n1b5.cloudfront.net/?yahooEmbedClient=1 — the same
+// CloudFront-hosted "just the game, no site chrome" URL yahoo.com's own
+// Mini Crossword page iframes). dnr_rules.json rule id 3 stripped its
+// `frame-ancestors` CSP so Chrome would allow the frame at all — that part
+// worked, but the iframe itself rendered as a permanently blank white box.
+//
+// Root cause (reverse-engineered from the runner's own JS, fetched from
+// that CloudFront URL as assets/index-*.js): before rendering anything
+// into #game-render-target, the runner requires a postMessage handshake
+// with its parent (child fires READY -> parent replies READY_DATA with
+// host/theme config -> child fires READY_GAME_LOADED; yahoo.com's own
+// bundle implements exactly this). Both directions of that handshake are
+// gated on the *parent's origin* matching
+//   /^https:\/\/([a-z0-9-]+\.)*(yahoo|ouryahoo)\.com$/  or  http://localhost
+// (checked via `location.ancestorOrigins[0]` / `document.referrer` against
+// an allowlist baked into the runner's bundle). A side panel's parent
+// origin is `chrome-extension://<id>`, which can never match that
+// allowlist — this isn't an HTTP header DNR can strip, it's a native
+// browser property reflecting the iframe's real ancestry, so no DNR rule
+// or postMessage code on our side can satisfy it. Confirmed live: the
+// exact same iframe URL loaded as a bare top-level page (no yahoo.com
+// parent at all) also stays blank with zero follow-up network requests —
+// the runner never gets past its own gate — while the same URL embedded
+// on the real yahoo.com/games/play/mini-crossword/ page renders fine.
+//
+// So unlike Scout (SCOUT_MAINWORLD.md), this isn't fixable by widening a
+// DNR rule — the block is an application-level origin check in code we
+// don't control. Link out to the real page instead of iframing it.
 function showDistractionMessage() {
   contentEl.innerHTML = "";
   const card = document.createElement("div");
@@ -2119,9 +2140,19 @@ function showDistractionMessage() {
   card.innerHTML = `
     <p class="feed-message-text">Hey, looks like you're busy working on something.</p>
     <p class="feed-message-sub">Want a distraction? Why not play a word game?</p>
-    <iframe class="distraction-game-frame" src="https://d3ck8t5474n1b5.cloudfront.net/?yahooEmbedClient=1"
-      title="Yahoo Mini Crossword" loading="lazy"></iframe>
+    <button class="distraction-game-open-btn" type="button">Play Yahoo Mini Crossword &#8599;</button>
   `;
+  card.querySelector(".distraction-game-open-btn").addEventListener("click", async () => {
+    const url = "https://www.yahoo.com/games/play/mini-crossword/?fr=konchYSG&fr2=konchYSGP";
+    try {
+      await chrome.tabs.create({ url });
+    } catch (err) {
+      console.error("[YE] chrome.tabs.create failed for Mini Crossword:", err);
+      // Last-ditch fallback: try window.open (works in side panel context
+      // via user-gesture inheritance from the click that triggered this).
+      window.open(url, "_blank");
+    }
+  });
   contentEl.appendChild(card);
 }
 
