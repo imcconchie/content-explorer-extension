@@ -87,22 +87,46 @@
     return { awemeId, creator, caption, hashtags, stats };
   }
 
-  function scheduleSend(container) {
+  // Diagnostic logging — this whole feature has been hard to verify against
+  // a real loaded extension (only exercised via injected-script simulation
+  // so far), so every decision point logs to make an actual failure visible
+  // in the TikTok tab's own console instead of silently doing nothing.
+  function log(...args) { try { console.log("[YE][tiktok-feed]", ...args); } catch {} }
+
+  function scheduleSend(container, retryCount = 0) {
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
-      if (!isFeedPageNow()) return; // left the feed mid-debounce (SPA soft-nav)
+      if (!isFeedPageNow()) { log("skip: left feed mid-debounce"); return; }
       const data = extractFromContainer(container);
       // Guard against a blank/half-hydrated read — e.g. TikTok's anonymous-
       // session login-nag modal can blank out feed content mid-scroll
-      // (confirmed live during testing).
-      if (!data.awemeId && !data.caption) return;
-      if (data.awemeId && data.awemeId === lastSentAwemeId) return;
+      // (confirmed live during testing). Distinct from that: TikTok's feed
+      // is virtualized (see ITEM_SELECTOR comment above) — a container can
+      // cross the visibility threshold slightly before its own content has
+      // hydrated, so a single empty read isn't necessarily a dead item.
+      // Retry a couple of times with a short backoff before giving up.
+      if (!data.awemeId && !data.caption) {
+        if (retryCount < 3) {
+          log("empty read, retrying", { retryCount, container });
+          setTimeout(() => scheduleSend(container, retryCount + 1), 400);
+        } else {
+          log("skip: empty read after retries", { container });
+        }
+        return;
+      }
+      if (data.awemeId && data.awemeId === lastSentAwemeId) { log("skip: duplicate awemeId", data.awemeId); return; }
       lastSentAwemeId = data.awemeId || lastSentAwemeId;
       try {
         if (chrome.runtime?.id) {
-          chrome.runtime.sendMessage({ action: "tiktokFeedVideoChanged", video: data }).catch(() => {});
+          log("sending", data);
+          chrome.runtime.sendMessage({ action: "tiktokFeedVideoChanged", video: data })
+            .then(() => log("send resolved"))
+            .catch((err) => log("send failed", err));
+        } else {
+          log("skip: no chrome.runtime.id (context invalidated?)");
         }
-      } catch {
+      } catch (err) {
+        log("send threw", err);
         /* extension context invalidated */
       }
     }, SEND_DEBOUNCE_MS);
@@ -111,6 +135,7 @@
   function handleIntersections(entries) {
     for (const entry of entries) {
       if (entry.isIntersecting && entry.intersectionRatio >= VISIBILITY_THRESHOLD) {
+        log("intersection crossed threshold", { ratio: entry.intersectionRatio });
         scheduleSend(entry.target);
       }
     }
@@ -140,12 +165,15 @@
     }
     if (!onFeed) return;
     if (!io) io = new IntersectionObserver(handleIntersections, { threshold: [VISIBILITY_THRESHOLD] });
+    let newlyObserved = 0;
     document.querySelectorAll(ITEM_SELECTOR).forEach((el) => {
       if (!observedItems.has(el)) {
         observedItems.add(el);
         io.observe(el);
+        newlyObserved++;
       }
     });
+    if (newlyObserved) log("now observing", newlyObserved, "new item(s), total tracked:", observedItems.size);
   }
 
   const scanIntervalId = setInterval(() => {
@@ -161,5 +189,6 @@
     }
   }, RESCAN_INTERVAL_MS);
 
+  console.log("[YE][tiktok-feed] content script loaded", { pathname: window.location.pathname, isFeed: isFeedPageNow() });
   scan();
 })();

@@ -4421,7 +4421,12 @@ chrome.runtime.onMessage.addListener((msg) => {
   // injected/tiktok-feed-watcher.js) rather than a URL, since re-running
   // extractPageMetadata against the top document would just re-read the
   // same page shell TikTok never navigates away from.
-  if (msg.action === "tiktokFeedVideoChanged" && msg.tabId === currentTabId) {
+  if (msg.action === "tiktokFeedVideoChanged") {
+    if (msg.tabId !== currentTabId) {
+      console.log("[YE][tiktok-feed] side panel ignoring message for a different tab", { msgTabId: msg.tabId, currentTabId });
+      return;
+    }
+    console.log("[YE][tiktok-feed] side panel rendering", msg.video?.awemeId);
     renderTikTokFeedVideo(msg.video);
     return;
   }

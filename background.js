@@ -1442,11 +1442,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   // of a URL. tabId lets sidepanel.js ignore updates from a TikTok tab that
   // isn't the one it's currently showing.
   if (request.action === "tiktokFeedVideoChanged" && sender.tab) {
+    console.log("[YE][tiktok-feed] background relaying", { tabId: sender.tab.id, awemeId: request.video?.awemeId });
     chrome.runtime.sendMessage({
       action: "tiktokFeedVideoChanged",
       tabId: sender.tab.id,
       video: request.video,
-    }).catch(() => {});
+    }).catch((err) => console.log("[YE][tiktok-feed] background relay failed", err));
     return false;
   }
 
