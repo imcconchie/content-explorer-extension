@@ -6,7 +6,8 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.9`.
+### Fixed
+- TikTok's "For You" feed (`/foryou` and `/`) never updated the side panel as the user scrolled to new videos — it held onto whatever the first video was until the user navigated away entirely. Confirmed live that TikTok never updates `window.location`/`history.state` on this feed (unlike single-video permalink pages, which do), so the panel's existing URL-comparison re-init triggers never fired here. Fixed with a new scoped content script, `injected/tiktok-feed-watcher.js`, that watches each feed item's own container (`[data-e2e="recommend-list-item-container"]`) with an `IntersectionObserver` and reports the newly in-view video's own DOM-extracted data (creator, caption, hashtags, stats, aweme ID) directly to the side panel via a new `tiktokFeedVideoChanged` message — bypassing the URL-comparison gate entirely, since re-running `extractPageMetadata` against the feed's own top document would just re-read the same page shell (its hydration payload has no per-video data on this page either, confirmed live).
 
 ## [0.2.9] - 2026-08-05
 

@@ -47,6 +47,11 @@
       "js": ["injected/scout-harvest.js"],
       "run_at": "document_start",
       "all_frames": true
+    },
+    {
+      "matches": ["*://www.tiktok.com/*"],
+      "js": ["injected/tiktok-feed-watcher.js"],
+      "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
