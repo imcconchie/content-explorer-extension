@@ -234,6 +234,20 @@ let currentTabId = null;
 let currentUrl = null;
 let currentCleanTitle = "";
 let currentVideoContext = null; // { platform, creator, hashtags } when on a YouTube/TikTok video, else null
+let lastTikTokFeedAwemeId = null; // Dedup guard for renderTikTokFeedVideo — see tiktokFeedVideoChanged handler
+// Per-video synthetic permalink for whichever TikTok "For You" feed video is
+// currently rendered. Deliberately kept SEPARATE from `currentUrl` — do not
+// fold this into currentUrl. `currentUrl` must keep matching the real active
+// tab's URL, because chrome.tabs.onActivated/onUpdated and the 3s poll below
+// all compare the live tab.url against currentUrl to decide whether a real
+// navigation happened. TikTok's feed never actually navigates (confirmed
+// live: window.location/history.state stay on the generic feed root the
+// entire time the user scrolls), so if currentUrl were reassigned to a
+// per-video URL here, every one of those checks would see a permanent
+// mismatch and re-fire init() every ~3s — undoing this render in a loop.
+// This variable is the per-video key for the things that actually want one
+// (Scout DOM stash/restore) instead.
+let currentTikTokFeedVideoUrl = null;
 let initId = 0; // Incremented on each init — stale callbacks check this to bail out
 let sourceCommentCount = 0; // Comment count from the source page for comparison
 let sourceCommentCountConfirmed = false; // Whether that count was actually read, not just defaulted to 0
@@ -1240,6 +1254,17 @@ async function init() {
   // Each init gets a unique ID. If a newer init starts, stale callbacks bail out.
   const thisInit = ++initId;
 
+  // A real init() pass means we're (re)analyzing the top-level document —
+  // any in-progress TikTok feed-video tracking from a previous pass is now
+  // stale (see currentTikTokFeedVideoUrl above), whether that's because the
+  // user navigated away from TikTok entirely or because something forced a
+  // fresh init() while still on the feed root (the isTikTokFeedRoot fallback
+  // below handles that case's display; this just clears the guards so a
+  // later renderTikTokFeedVideo() call doesn't dedupe against a video from
+  // an unrelated earlier session).
+  currentTikTokFeedVideoUrl = null;
+  lastTikTokFeedAwemeId = null;
+
   // Detach the current URL's scout DOM before wiping so it can be
   // reattached if the user returns to this URL (e.g. after clicking a
   // source link that opened a new tab).
@@ -1319,7 +1344,17 @@ async function init() {
       const feedHosts = ["yahoo.com", "reddit.com", "news.google.com", "msn.com",
         "facebook.com", "linkedin.com", "x.com", "twitter.com", "substack.com",
         "medium.com", "threads.net", "bsky.app"];
-      const isFeedPath = feedHosts.includes(host) && (path === "/feed" || path === "/home");
+      // TikTok's "For You"/Following feeds (/foryou, /following) never carry a
+      // per-video URL for a real init() to analyze — the in-view video is
+      // tracked separately by injected/tiktok-feed-watcher.js's
+      // tiktokFeedVideoChanged message (see renderTikTokFeedVideo). This is a
+      // defensive fallback for the rare case init() runs anyway while on the
+      // feed root (e.g. the manual refresh button, a settings toggle that
+      // forces re-init) — without it, extractPageMetadata would fall back to
+      // whatever generic/stale video happens to be first in the DOM, which is
+      // the exact "stuck on the first video" bug this feature fixes.
+      const isTikTokFeedRoot = host === "tiktok.com" && (path === "/foryou" || path === "/following");
+      const isFeedPath = (feedHosts.includes(host) && (path === "/feed" || path === "/home")) || isTikTokFeedRoot;
 
       // Podcast show/listing pages — treat like feeds (episode pages continue to search)
       let isPodShowPage = false;
@@ -1478,6 +1513,22 @@ async function init() {
     if (badge) badge.className = "paywall-badge free";
   }
 
+  searchYahooForMetadata(metadata, thisInit, currentUrl);
+}
+
+// Search Yahoo for a given metadata object and render results/property tiles/
+// Scout wiring — shared by init() (top-level document analysis) and
+// renderTikTokFeedVideo() (in-view feed video, see the tiktokFeedVideoChanged
+// handler below). Pulled out of init() so both paths stay in sync instead of
+// maintaining two copies of the same search/render pipeline.
+//
+// pageUrl is passed explicitly rather than read off the module-level
+// currentUrl — init() passes currentUrl (the real tab URL, correct there),
+// but renderTikTokFeedVideo() must NOT touch currentUrl (see
+// currentTikTokFeedVideoUrl above for why) and passes its own per-video
+// synthetic URL here instead, so Scout's question/dedup logic below still
+// gets a URL that actually identifies the video being shown.
+function searchYahooForMetadata(metadata, thisInit, pageUrl) {
   // Search Yahoo
   appendLoading("Searching Yahoo News...");
 
@@ -1497,7 +1548,7 @@ async function init() {
       if (chrome.runtime.lastError || response?.error) {
         appendStatus("no-results", "Search failed. Try the search bar below.");
         showSearchBar(metadata.title);
-        showScoutTopBar(metadata.title, currentUrl);
+        showScoutTopBar(metadata.title, pageUrl);
         return;
       }
 
@@ -1506,13 +1557,13 @@ async function init() {
       }
 
       if (response.results && response.results.length > 0) {
-        showResults(response.results, response.currentSource, currentUrl, response.videoResults);
+        showResults(response.results, response.currentSource, pageUrl, response.videoResults);
       } else {
         appendStatus("no-results", "No matches found on Yahoo News");
       }
 
       showSearchBar(response.cleanTitle, response.searchUrl);
-      showScoutTopBar(response.cleanTitle, currentUrl);
+      showScoutTopBar(response.cleanTitle, pageUrl);
 
       // Fetch comment counts + thumbnails asynchronously after cards render
       scheduleEnrichment();
@@ -1526,14 +1577,14 @@ async function init() {
       const existingUrls = new Set(
         (response.results || []).map((r) => r.url.split("?")[0].split(";")[0])
       );
-      if (currentUrl) {
+      if (pageUrl) {
         try {
-          const u = new URL(currentUrl);
+          const u = new URL(pageUrl);
           existingUrls.add((u.hostname + u.pathname).replace(/\/$/, ""));
           // Also add the simple split form for consistent matching
-          existingUrls.add(currentUrl.split("?")[0].split(";")[0]);
+          existingUrls.add(pageUrl.split("?")[0].split(";")[0]);
         } catch {
-          existingUrls.add(currentUrl.split("?")[0].split(";")[0]);
+          existingUrls.add(pageUrl.split("?")[0].split(";")[0]);
         }
       }
 
@@ -4352,7 +4403,152 @@ chrome.runtime.onMessage.addListener((msg) => {
     }
     syncSectionFreeBadges();
   }
+
+  // TikTok "For You" feed: the in-view video changed via scroll. Confirmed
+  // live that TikTok never updates window.location/history.state on this
+  // feed (unlike single-video permalink pages, which do), so the normal
+  // URL-comparison re-init triggers (onUpdated/onActivated/the 3s poll
+  // above) never fire here — this message is the only signal we get.
+  // Carries the new video's own DOM-extracted data directly (see
+  // injected/tiktok-feed-watcher.js) rather than a URL, since re-running
+  // extractPageMetadata against the top document would just re-read the
+  // same page shell TikTok never navigates away from.
+  if (msg.action === "tiktokFeedVideoChanged" && msg.tabId === currentTabId) {
+    renderTikTokFeedVideo(msg.video);
+    return;
+  }
 });
+
+// Render a TikTok "For You" feed video the user scrolled to, using data
+// extracted directly from its own DOM container (see
+// injected/tiktok-feed-watcher.js) instead of extractPageMetadata — the feed
+// page itself never navigates (confirmed live: window.location.href and
+// history.state are unchanged across scrolling through many videos), so
+// there's no fresh top-document read to re-run; extractPageMetadata's own
+// hydration-payload lookup also comes up empty on this page (confirmed live:
+// __UNIVERSAL_DATA_FOR_REHYDRATION__'s __DEFAULT_SCOPE__ has no
+// "video-detail" key here, unlike single-video permalink pages). The
+// metadata object below mirrors extractPageMetadata's TikTok-branch shape
+// closely enough to reuse showArticleInfo/searchYahooForMetadata/
+// buildScoutQuestion unchanged.
+function renderTikTokFeedVideo(video) {
+  if (!video) return;
+  // Dedup — the content script already debounces, but a stray duplicate
+  // message for the video already on screen should still be a no-op here.
+  if (video.awemeId && video.awemeId === lastTikTokFeedAwemeId) return;
+  lastTikTokFeedAwemeId = video.awemeId || lastTikTokFeedAwemeId;
+
+  const thisInit = ++initId;
+
+  // Detach the outgoing video's Scout DOM (if any) under ITS OWN synthetic
+  // URL — deliberately currentTikTokFeedVideoUrl here, NOT the shared
+  // currentUrl. See the currentTikTokFeedVideoUrl declaration above for why:
+  // currentUrl must keep matching the real tab.url so the 3s poll and
+  // onActivated/onUpdated don't see a permanent mismatch and re-trigger
+  // init() in a loop.
+  stashScoutDomForUrl(currentTikTokFeedVideoUrl);
+
+  const creator = video.creator || "";
+  const caption = video.caption || "";
+  // A real, navigable permalink when we have both pieces (the common case —
+  // the item's own author link is essentially always present); otherwise a
+  // synthetic-but-unique key so URL-keyed caches (Scout DOM stash, last-
+  // visited-article) don't collide across different videos. Note: currentUrl
+  // is intentionally NOT touched here (see currentTikTokFeedVideoUrl above).
+  const permalinkUrl = (creator && video.awemeId)
+    ? `https://www.tiktok.com/@${creator}/video/${video.awemeId}`
+    : `https://www.tiktok.com/foryou#${video.awemeId || Date.now()}`;
+  currentTikTokFeedVideoUrl = permalinkUrl;
+
+  // Title derivation mirrors extractPageMetadata's TikTok branch: caption's
+  // first line, hashtags stripped — the feed has no <h1> or usable
+  // og:title either (confirmed live, same as permalink pages).
+  let title = caption.split("\n")[0].replace(/\s*#\S+/g, "").trim().slice(0, 150);
+  if (!title) title = creator ? `Video by @${creator}` : "TikTok video";
+
+  const metadata = {
+    title,
+    titleCandidates: [title],
+    description: caption,
+    bodyExcerpt: caption.slice(0, 2500),
+    url: permalinkUrl,
+    source: "TikTok",
+    author: creator,
+    isPaywalled: false,
+    isMetered: false,
+    sharedUrl: null,
+    isSocialMedia: false,
+    isPostBased: false,
+    isPodcast: false,
+    isPodcastShow: false,
+    podcastShowName: null,
+    podcastGuests: [],
+    commentCount: parseAbbreviatedCount(video.stats?.comments),
+    commentCountFound: !!video.stats?.comments,
+    isVideoPost: true,
+    videoPlatform: "TikTok",
+    videoCreator: creator,
+    videoUploadDate: null,
+    videoHashtags: Array.isArray(video.hashtags) ? video.hashtags : [],
+    videoStats: video.stats ? {
+      likes: parseAbbreviatedCount(video.stats.likes),
+      comments: parseAbbreviatedCount(video.stats.comments),
+      favorites: parseAbbreviatedCount(video.stats.favorites),
+      shares: parseAbbreviatedCount(video.stats.shares),
+    } : null,
+  };
+
+  // Reset UI exactly like init() does for a real navigation.
+  contentEl.innerHTML = `
+    <div class="status loading" id="status">
+      <div class="spinner"></div>
+      <span>Analyzing page...</span>
+    </div>
+  `;
+
+  sourceCommentCount = metadata.commentCount || 0;
+  sourceCommentCountConfirmed = !!metadata.commentCountFound;
+
+  // Cache for the new-tab "last visited article" card — same as init()'s.
+  try {
+    chrome.storage.local.set({
+      lastVisitedArticle: { title: metadata.title, url: permalinkUrl, source: "TikTok", timestamp: Date.now() },
+    });
+  } catch {}
+
+  document.getElementById("status")?.remove();
+  showArticleInfo(metadata);
+
+  // Cache video context for buildScoutQuestion — mirrors init()'s own
+  // currentVideoContext assignment right after showArticleInfo.
+  currentVideoContext = { platform: "TikTok", creator, hashtags: metadata.videoHashtags };
+
+  // TikTok feed videos are never paywalled — flip the "checking" badge
+  // straight to Free instead of leaving it in its initial invisible
+  // "checking" state, since we never run a recheckPaywall executeScript pass
+  // for these (there's no top-document paywall concept to check here).
+  const badge = document.querySelector(".paywall-badge.checking");
+  if (badge) badge.className = "paywall-badge free";
+
+  // If this exact video had a Scout overview from earlier in this session
+  // (user scrolled past it, then back), reattach and skip the search pass.
+  if (restoreScoutDomForUrl(permalinkUrl)) return;
+
+  searchYahooForMetadata(metadata, thisInit, permalinkUrl);
+}
+
+// Parses TikTok's abbreviated stat strings ("25.6M", "249.7K", "6082") into
+// an approximate integer — same rough shape extractPageMetadata's YouTube/
+// TikTok branches already put in metadata.videoStats/commentCount (those
+// come from raw JSON fields, these are display strings, hence the parse).
+function parseAbbreviatedCount(text) {
+  if (!text) return 0;
+  const m = String(text).trim().match(/^([\d.]+)\s*([KMB])?$/i);
+  if (!m) return parseInt(String(text).replace(/[^0-9]/g, ""), 10) || 0;
+  const num = parseFloat(m[1]);
+  const mult = { K: 1e3, M: 1e6, B: 1e9 }[m[2]?.toUpperCase()] || 1;
+  return Math.round(num * mult);
+}
 
 // --- Refresh behavior ---
 // Results are static unless: (1) user clicks Refresh, (2) page URL changes,

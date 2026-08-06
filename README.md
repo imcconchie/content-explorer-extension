@@ -448,10 +448,13 @@ yahoo-everywhere/
 │   ├── tile-components.js    — DOM renderers for Finance/Sports tiles (side panel + new-tab dashboard)
 │   ├── entity-extractor.js   — regex/dictionary detection of companies and sports teams/leagues in text
 │   └── sports-teams.js       — static team-name → team-id map (NFL/NBA/MLB/NHL)
-├── injected/             — Scripts injected into scout.yahoo.com for the inline Scout embed (see SCOUT_EMBED.md)
-│   ├── scout-bridge.js
+├── injected/             — Scoped content scripts for specific sites (Scout embed + TikTok feed)
+│   ├── scout-bridge.js       — injected into scout.yahoo.com for the inline Scout embed (see SCOUT_EMBED.md)
 │   ├── scout-harvest.js
-│   └── scout-mainworld.js
+│   ├── scout-mainworld.js
+│   └── tiktok-feed-watcher.js — watches TikTok's "For You" feed for scroll-driven video changes (the feed's own
+│                                 URL never updates, unlike single-video permalink pages); reports the in-view
+│                                 video's own DOM-extracted data via a `tiktokFeedVideoChanged` message
 ├── icons/
 │   ├── icon16.png
 │   ├── icon48.png

@@ -1435,6 +1435,21 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return false;
   }
 
+  // Relay TikTok "For You" feed scroll detection (in-view video changed) to
+  // the side panel. See injected/tiktok-feed-watcher.js — TikTok's feed
+  // never updates window.location/history.state on scroll (confirmed live),
+  // so this carries the new video's own DOM-extracted data directly instead
+  // of a URL. tabId lets sidepanel.js ignore updates from a TikTok tab that
+  // isn't the one it's currently showing.
+  if (request.action === "tiktokFeedVideoChanged" && sender.tab) {
+    chrome.runtime.sendMessage({
+      action: "tiktokFeedVideoChanged",
+      tabId: sender.tab.id,
+      video: request.video,
+    }).catch(() => {});
+    return false;
+  }
+
   if (request.action === "getOgImage") {
     fetchOgImage(request.url)
       .then((thumbnail) => sendResponse({ thumbnail }))

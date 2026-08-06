@@ -6,7 +6,13 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.10`.
+Nothing pending — `main` is caught up through `v0.2.11`.
+
+## [0.2.11] - 2026-08-05
+
+### Fixed
+- TikTok's "For You" feed (`/foryou` and `/`) never updated the side panel as the user scrolled to new videos — it held onto whatever the first video was until the user navigated away entirely. Confirmed live that TikTok never updates `window.location`/`history.state` on this feed (unlike single-video permalink pages, which do), so the panel's existing URL-comparison re-init triggers never fired here. Fixed with a new scoped content script, `injected/tiktok-feed-watcher.js`, that watches each feed item's own container (`[data-e2e="recommend-list-item-container"]`) with an `IntersectionObserver` and reports the newly in-view video's own DOM-extracted data (creator, caption, hashtags, stats, aweme ID) directly to the side panel via a new `tiktokFeedVideoChanged` message — bypassing the URL-comparison gate entirely, since re-running `extractPageMetadata` against the feed's own top document would just re-read the same page shell (its hydration payload has no per-video data on this page either, confirmed live).
+- (Pre-release correctness fix in the above) The first pass reassigned the shared `currentUrl` to a synthetic per-video permalink on every feed-video render. Since `currentUrl` is also what `chrome.tabs.onActivated`/`onUpdated` and the 3s SPA-poll compare the real tab URL against, and TikTok's feed URL never actually changes, that would've made the poll see a permanent "navigation" every ~3s and re-run `init()` against the generic feed root — flickering between the correct video display and broken generic state in a loop. Fixed by introducing a separate `currentTikTokFeedVideoUrl` for the per-video Scout-DOM-cache key and threading an explicit `pageUrl` parameter through the shared search/render pipeline (`searchYahooForMetadata`), leaving `currentUrl` untouched so it keeps matching the real tab URL.
 
 ## [0.2.10] - 2026-08-05
 
