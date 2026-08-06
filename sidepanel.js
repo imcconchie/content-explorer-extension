@@ -233,6 +233,7 @@ function syncCardHeight() {
 let currentTabId = null;
 let currentUrl = null;
 let currentCleanTitle = "";
+let currentVideoContext = null; // { platform, creator, hashtags } when on a YouTube/TikTok video, else null
 let initId = 0; // Incremented on each init — stale callbacks check this to bail out
 let sourceCommentCount = 0; // Comment count from the source page for comparison
 let sourceCommentCountConfirmed = false; // Whether that count was actually read, not just defaulted to 0
@@ -685,6 +686,91 @@ function extractPageMetadata() {
     isPodcastShow = isShow;
   }
 
+  // Video platform detection (YouTube/TikTok) — these pages have no generic
+  // <article> body for the bodyExcerpt scan below, and on TikTok, no useful
+  // og:title/og:description at all (confirmed live: both meta tags are
+  // empty — all real data lives in TikTok's own Next.js hydration payload).
+  // Captures creator, caption/hashtags, upload date, and engagement stats so
+  // entity detection (Finance/Sports property tiles) and Scout get real
+  // content instead of a bare page title.
+  const isYouTube = /^(youtube\.com|m\.youtube\.com|youtu\.be)$/i.test(hostname);
+  const isTikTok = hostname === "tiktok.com";
+  const isVideoPost = isYouTube || isTikTok;
+  let videoPlatform = null, videoCreator = "", videoUploadDate = null, videoHashtags = [], videoStats = null, videoCaption = "";
+
+  if (isYouTube) {
+    videoPlatform = "YouTube";
+    // Match JSON-LD by @id against the current video ID — YouTube can have
+    // MULTIPLE VideoObject blocks on the page at once (the current video
+    // plus an autoplay/up-next candidate), confirmed live by watching a
+    // video autoplay into the next one mid-scrape. Taking the first match
+    // risked silently pulling the wrong video's metadata.
+    let videoId = "";
+    try {
+      const u = new URL(window.location.href);
+      videoId = u.searchParams.get("v") || (hostname === "youtu.be" ? u.pathname.slice(1) : "");
+    } catch {}
+    for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+      try {
+        const d = JSON.parse(script.textContent);
+        if (d["@type"] === "VideoObject" && (!videoId || (d["@id"] || "").includes(videoId))) {
+          videoCaption = d.description || "";
+          videoUploadDate = d.uploadDate || null;
+          if (d.author) videoCreator = typeof d.author === "string" ? d.author : (d.author.name || "");
+          const stats = {};
+          for (const s of [].concat(d.interactionStatistic || [])) {
+            const type = s.interactionType || "";
+            if (/WatchAction/.test(type)) stats.views = parseInt(s.userInteractionCount, 10) || 0;
+            if (/LikeAction/.test(type)) stats.likes = parseInt(s.userInteractionCount, 10) || 0;
+          }
+          if (Object.keys(stats).length) videoStats = stats;
+          break;
+        }
+      } catch {}
+    }
+    if (!videoCreator) {
+      videoCreator = document.querySelector('ytd-channel-name yt-formatted-string a, ytd-channel-name a, #owner #text a')?.textContent?.trim() || "";
+    }
+  } else if (isTikTok) {
+    videoPlatform = "TikTok";
+    // #__UNIVERSAL_DATA_FOR_REHYDRATION__ is TikTok's own React hydration
+    // payload, confirmed live to hold everything meta tags and JSON-LD don't
+    // (JSON-LD here is a thin ItemPage/BreadcrumbList with no video detail).
+    // This is an internal, undocumented structure, not a published API —
+    // it can change shape without notice, hence the DOM/URL fallbacks below.
+    try {
+      const el = document.getElementById("__UNIVERSAL_DATA_FOR_REHYDRATION__");
+      const data = JSON.parse(el.textContent);
+      const scope = data.__DEFAULT_SCOPE__ || {};
+      const detailKey = Object.keys(scope).find((k) => k.includes("video-detail"));
+      const item = scope[detailKey]?.itemInfo?.itemStruct;
+      if (item) {
+        videoCaption = item.desc || "";
+        videoUploadDate = item.createTime ? new Date(parseInt(item.createTime, 10) * 1000).toISOString() : null;
+        videoCreator = item.author?.nickname || item.author?.uniqueId || "";
+        videoHashtags = (item.textExtra || []).filter((t) => t.hashtagName).map((t) => t.hashtagName);
+        if (item.stats) {
+          videoStats = {
+            views: item.stats.playCount, likes: item.stats.diggCount,
+            comments: item.stats.commentCount, shares: item.stats.shareCount,
+          };
+        }
+      }
+    } catch {}
+    // Fallbacks if the hydration payload is missing/reshaped: caption text
+    // straight from the DOM, and creator parsed from the URL path itself
+    // (/@username/video/id — a stable public contract, unlike CSS classes).
+    if (!videoCaption) {
+      videoCaption = document.querySelector('[data-e2e="browse-video-desc"], [data-e2e="video-desc"]')?.textContent?.trim() || "";
+    }
+    if (!videoCreator) {
+      videoCreator = window.location.pathname.match(/^\/@([^/]+)/)?.[1] || "";
+    }
+    if (!videoHashtags.length) {
+      videoHashtags = Array.from(document.querySelectorAll('a[href*="/tag/"]')).map((a) => a.textContent.replace(/^#/, ""));
+    }
+  }
+
   const titleCandidates = [
     h1Text, getMeta("og:title"), getMeta("twitter:title"), document.title,
   ].filter(Boolean);
@@ -692,9 +778,17 @@ function extractPageMetadata() {
   // og:description used for expanded search keywords only (not display title)
   const ogDesc = getMeta("og:description");
 
-  const title = (h1Text && h1Text.length > 15)
+  let title = (h1Text && h1Text.length > 15)
     ? h1Text
     : titleCandidates.reduce((a, b) => (a.length >= b.length ? a : b), "") || document.title;
+  if (isTikTok && videoCaption) {
+    // TikTok has no <h1> and empty og:title/twitter:title (confirmed live) —
+    // title would otherwise always resolve to the generic "TikTok - Make
+    // Your Day" tab title. The caption's first line, with hashtags
+    // stripped, is the closest thing TikTok has to a headline.
+    const firstLine = videoCaption.split("\n")[0].replace(/\s*#\S+/g, "").trim();
+    if (firstLine) title = firstLine.slice(0, 150);
+  }
   // Detect original publisher on Yahoo-hosted syndicated articles.
   // og:site_name on finance.yahoo.com is "Yahoo Finance", not the real source.
   let source = "";
@@ -716,8 +810,10 @@ function extractPageMetadata() {
     }
   }
   if (!source) source = getMeta("og:site_name") || getMeta("publisher") || hostname;
+  if (isVideoPost) source = videoPlatform; // overrides hostname fallback (e.g. "tiktok.com") with a clean platform name
   const author = getMeta("author") || getMeta("article:author")
-    || document.querySelector('[rel="author"]')?.textContent?.trim() || "";
+    || document.querySelector('[rel="author"]')?.textContent?.trim()
+    || (isVideoPost ? videoCreator : "") || "";
 
   let sharedUrl = null;
   if (isSocialMedia) {
@@ -1133,8 +1229,11 @@ function extractPageMetadata() {
       bodyExcerpt = kept.join(" ").slice(0, 2500);
     }
   } catch {}
+  if (isVideoPost && !bodyExcerpt) bodyExcerpt = videoCaption.slice(0, 2500);
 
-  return { title, titleCandidates, description: ogDesc || "", bodyExcerpt, url: window.location.href, source, author, isPaywalled, isMetered, sharedUrl, isSocialMedia, isPostBased, isPodcast, isPodcastShow, podcastShowName: podcastShowName || null, podcastGuests, commentCount, commentCountFound };
+  const description = (isVideoPost && videoCaption) ? videoCaption : (ogDesc || "");
+
+  return { title, titleCandidates, description, bodyExcerpt, url: window.location.href, source, author, isPaywalled, isMetered, sharedUrl, isSocialMedia, isPostBased, isPodcast, isPodcastShow, podcastShowName: podcastShowName || null, podcastGuests, commentCount, commentCountFound, isVideoPost, videoPlatform, videoCreator, videoUploadDate, videoHashtags, videoStats };
 }
 
 async function init() {
@@ -1307,6 +1406,13 @@ async function init() {
 
   // Show article info card with inline paywall badge
   showArticleInfo(metadata);
+
+  // Cache video context (if any) for buildScoutQuestion — mirrors the
+  // currentCleanTitle module-state pattern so the later showScoutTopBar
+  // call sites that only have a cached title still get richer context.
+  currentVideoContext = metadata.isVideoPost
+    ? { platform: metadata.videoPlatform, creator: metadata.videoCreator, hashtags: metadata.videoHashtags }
+    : null;
 
   // If this URL had a Scout overview when we last left it, reattach it
   // and skip the Yahoo-results / ScoutTopBar flow. Streaming writes (if
@@ -1984,6 +2090,7 @@ function showArticleInfo(metadata) {
   div.className = "article-info";
 
   const label = metadata.isPodcast ? "Current episode"
+    : metadata.isVideoPost ? "Current video"
     : metadata.isPostBased ? "Current post"
     : "Current article";
 
@@ -4051,6 +4158,18 @@ function buildScoutQuestion(title, pageUrl) {
   const clean = title
     ? title.replace(/\s*[-|]\s*[^-|]+$/, "").trim()
     : "";
+
+  // Richer framing for YouTube/TikTok — a bare title gives Scout much less
+  // to work with than on an article (no body text to fall back on), so
+  // creator + hashtags (real signal, not just the page title) get folded in.
+  if (currentVideoContext && clean) {
+    const { platform, creator, hashtags } = currentVideoContext;
+    const who = creator ? ` from ${creator}` : "";
+    const tags = hashtags?.length ? ` (${hashtags.slice(0, 5).map((h) => "#" + h).join(" ")})` : "";
+    const urlPart = pageUrl ? `: ${pageUrl}` : "";
+    return `Tell me more about this ${platform} video${who}: "${clean}"${tags}${urlPart}`;
+  }
+
   if (clean && pageUrl) return `Tell me more about ${clean}: ${pageUrl}`;
   if (clean) return `Tell me more about ${clean}`;
   if (pageUrl) return `Tell me more about ${pageUrl}`;

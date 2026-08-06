@@ -6,7 +6,16 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.7`.
+Nothing pending — `main` is caught up through `v0.2.8`.
+
+## [0.2.8] - 2026-08-05
+
+### Added
+- `extractPageMetadata()` now recognizes YouTube and TikTok video pages and captures creator, upload date, caption/hashtags, and engagement stats, instead of the bare page title it fell back to before. Real caption text now reaches `description`/`bodyExcerpt`, so Finance/Sports property-tile entity detection works on video pages for free, and the "Ask Scout" question is enriched with creator + hashtags.
+- Article-info card shows "Current video" (with the video's real title, creator, and platform icon) instead of a generic article treatment on these pages.
+
+### Fixed
+- TikTok video pages had no usable title source at all (no `<h1>`, empty `og:title`/`twitter:title`) — `title` now falls back to the caption's first line instead of the generic "TikTok - Make Your Day" tab title.
 
 ## [0.2.7] - 2026-08-05
 
