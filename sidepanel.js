@@ -2139,7 +2139,15 @@ function showArticleInfo(metadata) {
   // Detection itself (isPaywalled/isMetered, the recheck below, the Free
   // badges on Go Deeper/Related section headers) runs unconditionally either
   // way — this setting only controls whether the badge renders at all.
-  const paywallBadge = !scoutSettings.showPaywallBadge ? "" : metadata.isPaywalled
+  //
+  // Video posts (YouTube/TikTok) never get this badge, regardless of the
+  // setting — "Free"/"Limited"/"Paywall" is a subscription-content concept
+  // that doesn't map onto a video platform page. Confirmed live against real
+  // YouTube/TikTok video pages that the paywall-detection CSS selectors
+  // (e.g. [class*="subscribe"], [class*="gate"]) don't false-positive there
+  // either (isPaywalled/isMetered both resolved false), so only the badge
+  // render needs suppressing — detection itself is left alone.
+  const paywallBadge = (!scoutSettings.showPaywallBadge || metadata.isVideoPost) ? "" : metadata.isPaywalled
     ? `<span class="paywall-badge locked">Paywall</span>`
     : metadata.isMetered
     ? `<span class="paywall-badge limited">Limited</span>`
