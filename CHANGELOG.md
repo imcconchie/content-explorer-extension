@@ -6,7 +6,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.15`.
+Nothing pending — `main` is caught up through `v0.2.16`.
+
+## [0.2.16] - 2026-08-06
+
+### Changed
+- `answerRelatedInline`/`answerFollowUpInline` now default to `true` (were `false`). The initial "Ask Scout" answer was already inline by default (`scoutDisplay: "scrape"`), but clicking a related-question chip or asking a follow-up defaulted to opening a new tab to scout.yahoo.com — breaking the inline experience one step in. Settings toggles still let a user flip either back to the new-tab behavior. Confirmed via a fresh-install check (no persisted settings) that `theme: "system"`, `showPaywallBadge: false`, and `scoutDisplay: "scrape"` were already the shipped defaults — no change needed there.
 
 ## [0.2.15] - 2026-08-06
 

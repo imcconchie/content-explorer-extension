@@ -9,13 +9,17 @@ const refreshBtn = document.getElementById("refresh");
   if (stamp) stamp.textContent = "v" + chrome.runtime.getManifest().version;
 }
 
-// Scout answer-routing settings. Default: send related-chip clicks and
-// follow-up queries to scout.yahoo.com in a new tab. Toggles in the
-// header gear flip each to inline streaming inside the sidepanel.
+// Scout answer-routing settings. Default: keep related-chip clicks and
+// follow-up queries inline in the side panel (matches the initial "Ask
+// Scout" answer, which is already inline via scoutDisplay: "scrape" below)
+// — a related/follow-up interaction defaulting to a new-tab hop to
+// scout.yahoo.com would break that inline experience the moment a user
+// went one step deeper. Toggles in the header gear flip each back to the
+// new-tab behavior if inline turns out to be less reliable in practice.
 const SCOUT_SETTINGS_DEFAULTS = {
   showScoutSearchButton: true,
-  answerRelatedInline: false,
-  answerFollowUpInline: false,
+  answerRelatedInline: true,
+  answerFollowUpInline: true,
   theme: "system", // 'light' | 'dark' | 'system'
   scoutDisplay: "scrape", // 'scrape' (native render) | 'frame' (Scout UI in iframe)
   showPaywallBadge: false, // Article-card Paywall/Limited/Free badge — opt-in, off by default
@@ -3834,8 +3838,8 @@ function attachScoutLinkHoverHandlers(answerEl, panel) {
 }
 
 // Renders the follow-up UI at the bottom of a scout-embed. Toggles between
-// a link out to scout.yahoo.com (default) and an inline text input that
-// starts a fresh inline Scout run, based on scoutSettings.answerFollowUpInline.
+// an inline text input that starts a fresh inline Scout run (default) and
+// a link out to scout.yahoo.com, based on scoutSettings.answerFollowUpInline.
 function renderFollowupBar(actionsEl, chatId, query) {
   if (!actionsEl || !chatId) return;
   actionsEl.dataset.chatId = chatId;
