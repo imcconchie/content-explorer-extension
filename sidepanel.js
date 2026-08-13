@@ -673,7 +673,11 @@ function extractPageMetadata() {
   const hostname = window.location.hostname.replace("www.", "");
 
   const isSocialMedia = /^(x\.com|twitter\.com|threads\.net|bsky\.app)$/i.test(hostname);
-  const isPostBased = /^(x\.com|twitter\.com|threads\.net|bsky\.app|linkedin\.com|medium\.com|mastodon\.social|reddit\.com)$/i.test(hostname)
+  // Instagram is post-based but NOT in isSocialMedia's sharedUrl-seeking set —
+  // Instagram famously doesn't allow clickable links in captions at all
+  // ("link in bio" is the well-known workaround, confirmed live in this
+  // exact post's own caption), so there's nothing for that logic to find.
+  const isPostBased = /^(x\.com|twitter\.com|threads\.net|bsky\.app|linkedin\.com|medium\.com|mastodon\.social|reddit\.com|instagram\.com)$/i.test(hostname)
     || hostname.endsWith(".substack.com") || hostname === "substack.com";
 
   // Podcast platform detection — differentiate show listings from episodes
@@ -850,7 +854,7 @@ function extractPageMetadata() {
   if (isVideoPost) source = videoPlatform; // overrides hostname fallback (e.g. "tiktok.com") with a clean platform name
   const author = getMeta("author") || getMeta("article:author")
     || document.querySelector('[rel="author"]')?.textContent?.trim()
-    || (isVideoPost ? videoCreator : "") || "";
+    || (isVideoPost ? videoCreator : "") || instagramAuthor || "";
 
   let sharedUrl = null;
   if (isSocialMedia) {
@@ -874,16 +878,53 @@ function extractPageMetadata() {
   // Reddit post body text — the generic bodyExcerpt scan further below
   // targets article/story-body wrappers that Reddit's own post pages don't
   // have, so a text post's actual selftext was being silently dropped
-  // (thumbnail/link posts have no body text to capture either way).
-  // NOT independently live-verified against the real site in this pass
-  // (environment restrictions blocked reaching reddit.com directly) — this
-  // covers both the current shreddit-web-component UI (custom element with
-  // a dedicated text-body slot) and old.reddit.com as a fallback, but please
-  // confirm against a real post before relying on it.
+  // (thumbnail/link posts have no body text to capture either way). Confirmed
+  // live against a real post (r/whatisit) that the shreddit-web-component
+  // selector matches current markup; .usertext-body .md remains as a
+  // fallback for old.reddit.com, not independently re-verified.
   let redditPostText = "";
   if (hostname === "reddit.com") {
     const el = document.querySelector('shreddit-post [slot="text-body"], [data-post-click-location="text-body"], .usertext-body .md');
     redditPostText = el?.textContent?.trim() || "";
+  }
+
+  // Instagram post caption + real engagement stats — all from one already-
+  // rendered meta tag, no extra fetch needed (unlike X/Twitter, which needs
+  // a background.js round-trip). Confirmed live that og:description on a
+  // real public post follows a consistent, parseable format straight from
+  // Instagram's own server-side rendering: "267 likes, 7 comments -
+  // itsnicethat on August 12, 2026: "<full caption>". " — likes/comments
+  // count, author, date, and the complete caption text all in one place.
+  // Real comment TEXT (not just the count) IS visibly rendered on the page,
+  // but confirmed live it lives inside a Meta-internal `require()`-wrapped
+  // BigPipe JSON blob (deeply nested, no stable field path, versioned/
+  // changes often) rather than the DOM or a stable meta tag — same call as
+  // TikTok/YouTube comments: too fragile to build against, not pursued.
+  let instagramCaption = "", instagramAuthor = "", instagramCommentCount = null;
+  if (hostname === "instagram.com") {
+    const ogDescRaw = document.querySelector('meta[property="og:description"]')?.content || "";
+    const m = /^[\d,]+\s+likes?,\s*([\d,]+)\s+comments?\s*-\s*(\S+)\s+on\s+.+?:\s*"([\s\S]*)"\.?\s*$/.exec(ogDescRaw);
+    if (m) {
+      instagramCommentCount = parseInt(m[1].replace(/,/g, ""), 10) || 0;
+      instagramAuthor = m[2];
+      instagramCaption = m[3];
+    } else if (ogDescRaw) {
+      // Format changed or this is some other page shape — fall back to the
+      // raw meta content rather than capturing nothing.
+      instagramCaption = ogDescRaw;
+    }
+  }
+  if (hostname === "instagram.com" && instagramCaption) {
+    // og:title/og:description both carry the caption prefixed with "<Name>
+    // on Instagram:"/"<N> likes, <M> comments - ..." — too long and messy to
+    // use as a display title directly (confirmed live). The caption's own
+    // first line, same treatment as TikTok's title derivation, is the
+    // closest thing Instagram has to a real headline. This runs after
+    // titleCandidates/title are computed above (this block needs
+    // instagramCaption, which isn't ready yet at that point), so it
+    // overrides rather than folding into that computation.
+    const firstLine = instagramCaption.split("\n")[0].trim();
+    if (firstLine) title = firstLine.slice(0, 150);
   }
 
   let isPaywalled = false;
@@ -1143,7 +1184,16 @@ function extractPageMetadata() {
   // silently read as zero. See sourceCommentCountConfirmed below.
   let commentCount = 0;
   let commentCountFound = false;
+  // Instagram's og:description-derived count (see above) is a real,
+  // structured server-rendered number — takes priority over the generic
+  // best-effort scans below rather than risking one of them latching onto
+  // some unrelated number elsewhere on the page.
+  if (instagramCommentCount != null) {
+    commentCount = instagramCommentCount;
+    commentCountFound = true;
+  }
   // Check JSON-LD commentCount / interactionStatistic
+  if (!commentCountFound) {
   for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
     try {
       const d = JSON.parse(script.textContent);
@@ -1158,6 +1208,7 @@ function extractPageMetadata() {
       }
       if (commentCountFound) break;
     } catch {}
+  }
   }
   // Fallback: look for visible comment count elements in the DOM
   if (!commentCountFound) {
@@ -1283,8 +1334,9 @@ function extractPageMetadata() {
   } catch {}
   if (isVideoPost && !bodyExcerpt) bodyExcerpt = videoCaption.slice(0, 2500);
   if (redditPostText && !bodyExcerpt) bodyExcerpt = redditPostText.slice(0, 2500);
+  if (instagramCaption && !bodyExcerpt) bodyExcerpt = instagramCaption.slice(0, 2500);
 
-  const description = (isVideoPost && videoCaption) ? videoCaption : (redditPostText || ogDesc || "");
+  const description = (isVideoPost && videoCaption) ? videoCaption : (redditPostText || instagramCaption || ogDesc || "");
 
   return { title, titleCandidates, description, bodyExcerpt, url: window.location.href, source, author, isPaywalled, isMetered, sharedUrl, isSocialMedia, isPostBased, isPodcast, isPodcastShow, podcastShowName: podcastShowName || null, podcastGuests, commentCount, commentCountFound, isVideoPost, videoPlatform, videoCreator, videoUploadDate, videoHashtags, videoStats, videoDuration, videoTopics };
 }

@@ -6,7 +6,14 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.16`.
+Nothing pending — `main` is caught up through `v0.2.17`.
+
+## [0.2.17] - 2026-08-06
+
+### Added
+- Instagram added to Social/Post mode (`isPostBased`). Real caption, author, and comment count now come from a single already-rendered meta tag (`og:description`) — no extra fetch needed, unlike X/Twitter. Confirmed live that a real public post's `og:description` follows a consistent, parseable format straight from Instagram's own server rendering: `"<N> likes, <M> comments - <username> on <date>: "<full caption>"."`. Title now derives from the caption's first line (same treatment as TikTok), since `og:title`/`og:description` both carry a prefix too long/messy to use directly.
+- Investigated real Instagram comment text (visibly rendered on the page) as an additional signal — confirmed live it lives inside a Meta-internal `require()`-wrapped BigPipe JSON blob (deeply nested, no stable field path, changes often), not the DOM or a stable meta tag. Same call as TikTok/YouTube comments: too fragile to build against, not pursued.
+- Instagram doesn't allow clickable links in captions at all (confirmed live in the "link in bio" wording of this exact test post) — added to `isPostBased` only, not `isSocialMedia`'s `sharedUrl`-seeking set, since there's nothing for that logic to find there.
 
 ## [0.2.16] - 2026-08-06
 
