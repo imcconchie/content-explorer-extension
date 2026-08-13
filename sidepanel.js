@@ -238,6 +238,7 @@ let currentTabId = null;
 let currentUrl = null;
 let currentCleanTitle = "";
 let currentVideoContext = null; // { platform, creator, hashtags, topics } when on a YouTube/TikTok video, else null
+let currentPostContext = null; // { platform, author, excerpt, commentCount } when on a Social/Post-mode page (Reddit/X/Instagram/etc.), else null
 let lastTikTokFeedAwemeId = null; // Dedup guard for renderTikTokFeedVideo — see tiktokFeedVideoChanged handler
 // Per-video synthetic permalink for whichever TikTok "For You" feed video is
 // currently rendered. Deliberately kept SEPARATE from `currentUrl` — do not
@@ -1424,6 +1425,7 @@ async function init() {
   // product page. Reset unconditionally here; the video-post branch re-sets
   // it later in this same function when applicable.
   currentVideoContext = null;
+  currentPostContext = null;
 
   // Detach the current URL's scout DOM before wiping so it can be
   // reattached if the user returns to this URL (e.g. after clicking a
@@ -1648,6 +1650,22 @@ async function init() {
   // call sites that only have a cached title still get richer context.
   currentVideoContext = metadata.isVideoPost
     ? { platform: metadata.videoPlatform, creator: metadata.videoCreator, hashtags: metadata.videoHashtags, topics: metadata.videoTopics }
+    : null;
+
+  // Same idea for Social/Post mode (Reddit/X/Instagram/etc.): buildScoutQuestion
+  // previously only had the caption's first-line "title" + the page URL to work
+  // with — real gap flagged directly by Iain testing a real Instagram post,
+  // where Scout's own answer showed it had nothing but the URL to go on. author/
+  // bodyExcerpt/commentCount are already captured by extractPageMetadata (and,
+  // for X/Twitter, by enrichSocialPostMetadata's syndication-API fetch above) —
+  // this just threads them through to the actual Scout query.
+  currentPostContext = metadata.isPostBased
+    ? {
+        platform: metadata.source || "",
+        author: metadata.author || "",
+        excerpt: (metadata.bodyExcerpt || metadata.description || "").slice(0, 600),
+        commentCount: metadata.commentCountFound ? metadata.commentCount : null,
+      }
     : null;
 
   // If this URL had a Scout overview when we last left it, reattach it
@@ -4491,6 +4509,21 @@ function buildScoutQuestion(title, pageUrl) {
     const topicsPart = (!hashtags?.length && topics?.length) ? ` — about: ${topics.slice(0, 4).join(", ")}` : "";
     const urlPart = pageUrl ? `: ${pageUrl}` : "";
     return `Tell me more about this ${platform} video${who}: "${clean}"${tags}${topicsPart}${urlPart}`;
+  }
+
+  // Richer framing for Social/Post mode (Reddit/X/Instagram/etc.) — same idea
+  // as the video branch above. Without this, a post's real caption/body text
+  // (already captured by extractPageMetadata) never reached Scout at all —
+  // only the caption's truncated first-line "title" and the page URL, which
+  // for a long caption can read as barely more than the URL alone.
+  if (currentPostContext && (currentPostContext.excerpt || clean)) {
+    const { platform, author, excerpt, commentCount } = currentPostContext;
+    const who = author ? ` by ${author}` : "";
+    const commentsPart = commentCount != null ? `, ${commentCount} comments` : "";
+    const bodyPart = excerpt ? ` "${excerpt}"` : clean ? ` "${clean}"` : "";
+    const urlPart = pageUrl ? `: ${pageUrl}` : "";
+    const platformPart = platform ? ` ${platform}` : "";
+    return `Tell me more about this${platformPart} post${who}${commentsPart}${bodyPart}${urlPart}`;
   }
 
   if (clean && pageUrl) return `Tell me more about ${clean}: ${pageUrl}`;

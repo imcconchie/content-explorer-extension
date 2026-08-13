@@ -6,7 +6,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.18`.
+Nothing pending — `main` is caught up through `v0.2.19`.
+
+## [0.2.19] - 2026-08-13
+
+### Fixed
+- **Scout got almost nothing to work with on Social/Post-mode pages (Reddit/X/Instagram/etc.) — just the caption's first-line title and the page URL.** Flagged directly by Iain testing a real Instagram post: Scout's own answer showed it clearly only had "Tell me more about Instagram: `<url>`" to go on and responded with generic Instagram-scraping-tool info instead of anything about the actual post. Root cause: `buildScoutQuestion()` already had a richer-framing branch for YouTube/TikTok videos (folding in creator + hashtags via `currentVideoContext`), but no equivalent for Social/Post-mode content — even though `extractPageMetadata()` (and, for X/Twitter, `enrichSocialPostMetadata()`'s syndication-API fetch) already captures real author, body text, and comment count for these pages, none of it ever reached the actual Scout query. Fixed by adding a parallel `currentPostContext` (mirrors `currentVideoContext`'s module-state/reset pattern exactly) and a matching branch in `buildScoutQuestion()` that folds in platform, author, a ~600-char body excerpt, and comment count. Verified live end-to-end (extraction → context caching → question-building, using the real extracted functions, not a simplified stand-in) against the same real Instagram post: the question now reads `Tell me more about this Instagram post by itsnicethat, 12 comments "Is technology designed to serve you..."` followed by the URL, instead of just the URL.
 
 ## [0.2.18] - 2026-08-13
 
