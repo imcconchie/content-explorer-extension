@@ -1477,6 +1477,35 @@ async function enrichSocialPostMetadata(metadata, pageUrl) {
         }
       }
     }
+    // Instagram: the passive DOM read in extractPageMetadata() trusts
+    // document.querySelector('meta[property="og:description"]'), but Iain
+    // caught this going stale when navigating between reels/posts within
+    // Instagram's own app (clicked from one reel into another via "More
+    // posts from..."; the URL bar updated correctly and our poll-based
+    // re-init did fire, but the meta tag itself still described the PREVIOUS
+    // post — Instagram's client-side router evidently doesn't rewrite <head>
+    // meta tags on an in-app route change, only on a real top-level load).
+    // Fixed the same way X's real tweet text is fetched: an independent
+    // background.js request for the CURRENT tab's own URL, which always
+    // gets Instagram's real server-rendered response for that exact URL,
+    // regardless of what the client-rendered DOM currently shows. Reuses
+    // fetchLinkPreviewMeta via the existing getLinkPreviewData helper — same
+    // one already used for shared-link posts — rather than new fetch code.
+    if (host === "instagram.com") {
+      const preview = await getLinkPreviewData(pageUrl);
+      if (preview?.description) {
+        const m = /^[\d,]+\s+likes?,\s*([\d,]+)\s+comments?\s*-\s*(\S+)\s+on\s+(.+?):\s*"([\s\S]*)"\.?\s*$/.exec(preview.description);
+        if (m) {
+          const freshCaption = m[4];
+          metadata.author = m[2] || metadata.author;
+          metadata.postDate = formatPostDate(m[3]) || metadata.postDate;
+          metadata.description = freshCaption;
+          metadata.bodyExcerpt = freshCaption.slice(0, 2500);
+          const firstLine = freshCaption.split("\n")[0].trim();
+          if (firstLine) metadata.title = firstLine.slice(0, 150);
+        }
+      }
+    }
   } catch {}
 
   if (metadata.sharedUrl) {

@@ -6,7 +6,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.23`.
+Nothing pending — `main` is caught up through `v0.2.24`.
+
+## [0.2.24] - 2026-08-13
+
+### Fixed
+- **Instagram content going stale after navigating between reels/posts inside Instagram's own app.** Iain clicked from one reel into another via "More posts from..." — the URL bar updated correctly and our poll-based re-init did fire, but the "Current post" card kept showing the PREVIOUS reel's caption/author. Root cause: `extractPageMetadata()`'s Instagram capture trusts `document.querySelector('meta[property="og:description"]')`, but Instagram's client-side router evidently doesn't rewrite `<head>` meta tags on an in-app route change — only a real top-level page load gets a fresh one. Confirmed live that a genuinely fresh navigation to a URL gets correct meta tags; couldn't confirm the in-app-click side directly (Instagram's own signup-gate blocked that specific click in a logged-out test session), but the fix works either way since it no longer depends on the client DOM's freshness at all. Fixed the same way X's real tweet text already works: `enrichSocialPostMetadata()` now does an independent `background.js` fetch of the current tab's own URL via the existing `fetchLinkPreviewMeta`/`getLinkPreviewData` helper (already used for shared-link posts) and re-parses the same og:description format from that fresh response, overriding whatever the DOM's own (possibly stale) meta tag says.
 
 ## [0.2.23] - 2026-08-13
 
