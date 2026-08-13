@@ -812,6 +812,43 @@ function extractPageMetadata() {
     }
   }
 
+  // Instagram post caption + real engagement stats — all from one already-
+  // rendered meta tag, no extra fetch needed (unlike X/Twitter, which needs
+  // a background.js round-trip). Confirmed live that og:description on a
+  // real public post follows a consistent, parseable format straight from
+  // Instagram's own server-side rendering: "267 likes, 7 comments -
+  // itsnicethat on August 12, 2026: "<full caption>". " — likes/comments
+  // count, author, date, and the complete caption text all in one place.
+  // Real comment TEXT (not just the count) IS visibly rendered on the page,
+  // but confirmed live it lives inside a Meta-internal `require()`-wrapped
+  // BigPipe JSON blob (deeply nested, no stable field path, versioned/
+  // changes often) rather than the DOM or a stable meta tag — same call as
+  // TikTok/YouTube comments: too fragile to build against, not pursued.
+  //
+  // Placed here (alongside video-platform detection, before titleCandidates/
+  // title/author are computed) rather than down near the Reddit/sharedUrl
+  // block — a real bug shipped in v0.2.17 by declaring these with `let` down
+  // there while `author` (computed here, unconditionally, well before that
+  // point) already referenced instagramAuthor: a temporal-dead-zone
+  // ReferenceError on every single page load, not just Instagram, since
+  // `author`'s computation isn't gated behind any hostname check. Confirmed
+  // live. Declaring these before anything that reads them is what actually
+  // matters, not proximity to the Reddit block.
+  let instagramCaption = "", instagramAuthor = "", instagramCommentCount = null;
+  if (hostname === "instagram.com") {
+    const ogDescRaw = document.querySelector('meta[property="og:description"]')?.content || "";
+    const m = /^[\d,]+\s+likes?,\s*([\d,]+)\s+comments?\s*-\s*(\S+)\s+on\s+.+?:\s*"([\s\S]*)"\.?\s*$/.exec(ogDescRaw);
+    if (m) {
+      instagramCommentCount = parseInt(m[1].replace(/,/g, ""), 10) || 0;
+      instagramAuthor = m[2];
+      instagramCaption = m[3];
+    } else if (ogDescRaw) {
+      // Format changed or this is some other page shape — fall back to the
+      // raw meta content rather than capturing nothing.
+      instagramCaption = ogDescRaw;
+    }
+  }
+
   const titleCandidates = [
     h1Text, getMeta("og:title"), getMeta("twitter:title"), document.title,
   ].filter(Boolean);
@@ -828,6 +865,15 @@ function extractPageMetadata() {
     // Your Day" tab title. The caption's first line, with hashtags
     // stripped, is the closest thing TikTok has to a headline.
     const firstLine = videoCaption.split("\n")[0].replace(/\s*#\S+/g, "").trim();
+    if (firstLine) title = firstLine.slice(0, 150);
+  }
+  if (instagramCaption) {
+    // og:title/og:description both carry the caption prefixed with "<Name>
+    // on Instagram:"/"<N> likes, <M> comments - ..." — too long and messy to
+    // use as a display title directly (confirmed live). The caption's own
+    // first line, same treatment as TikTok above, is the closest thing
+    // Instagram has to a real headline.
+    const firstLine = instagramCaption.split("\n")[0].trim();
     if (firstLine) title = firstLine.slice(0, 150);
   }
   // Detect original publisher on Yahoo-hosted syndicated articles.
@@ -886,45 +932,6 @@ function extractPageMetadata() {
   if (hostname === "reddit.com") {
     const el = document.querySelector('shreddit-post [slot="text-body"], [data-post-click-location="text-body"], .usertext-body .md');
     redditPostText = el?.textContent?.trim() || "";
-  }
-
-  // Instagram post caption + real engagement stats — all from one already-
-  // rendered meta tag, no extra fetch needed (unlike X/Twitter, which needs
-  // a background.js round-trip). Confirmed live that og:description on a
-  // real public post follows a consistent, parseable format straight from
-  // Instagram's own server-side rendering: "267 likes, 7 comments -
-  // itsnicethat on August 12, 2026: "<full caption>". " — likes/comments
-  // count, author, date, and the complete caption text all in one place.
-  // Real comment TEXT (not just the count) IS visibly rendered on the page,
-  // but confirmed live it lives inside a Meta-internal `require()`-wrapped
-  // BigPipe JSON blob (deeply nested, no stable field path, versioned/
-  // changes often) rather than the DOM or a stable meta tag — same call as
-  // TikTok/YouTube comments: too fragile to build against, not pursued.
-  let instagramCaption = "", instagramAuthor = "", instagramCommentCount = null;
-  if (hostname === "instagram.com") {
-    const ogDescRaw = document.querySelector('meta[property="og:description"]')?.content || "";
-    const m = /^[\d,]+\s+likes?,\s*([\d,]+)\s+comments?\s*-\s*(\S+)\s+on\s+.+?:\s*"([\s\S]*)"\.?\s*$/.exec(ogDescRaw);
-    if (m) {
-      instagramCommentCount = parseInt(m[1].replace(/,/g, ""), 10) || 0;
-      instagramAuthor = m[2];
-      instagramCaption = m[3];
-    } else if (ogDescRaw) {
-      // Format changed or this is some other page shape — fall back to the
-      // raw meta content rather than capturing nothing.
-      instagramCaption = ogDescRaw;
-    }
-  }
-  if (hostname === "instagram.com" && instagramCaption) {
-    // og:title/og:description both carry the caption prefixed with "<Name>
-    // on Instagram:"/"<N> likes, <M> comments - ..." — too long and messy to
-    // use as a display title directly (confirmed live). The caption's own
-    // first line, same treatment as TikTok's title derivation, is the
-    // closest thing Instagram has to a real headline. This runs after
-    // titleCandidates/title are computed above (this block needs
-    // instagramCaption, which isn't ready yet at that point), so it
-    // overrides rather than folding into that computation.
-    const firstLine = instagramCaption.split("\n")[0].trim();
-    if (firstLine) title = firstLine.slice(0, 150);
   }
 
   let isPaywalled = false;

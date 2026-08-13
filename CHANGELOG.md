@@ -6,7 +6,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.17`.
+Nothing pending — `main` is caught up through `v0.2.18`.
+
+## [0.2.18] - 2026-08-13
+
+### Fixed
+- **`v0.2.17` broke the extension on every single page, not just Instagram.** `author` (computed unconditionally, near the top of `extractPageMetadata()`) referenced `instagramAuthor`, but `instagramAuthor` was declared with `let` much further down the function — a `let`/`const` reference before its own declaration throws `ReferenceError: Cannot access 'instagramAuthor' before initialization` in JavaScript (the "temporal dead zone"), regardless of which site the function actually runs on. `node --check` only validates syntax and can't catch this; the live verification done for `v0.2.17` tested a hand-simplified reproduction of the function rather than the real one in its actual line order, which is exactly how this got through. Fixed by moving the Instagram detection block to where video-platform detection already sits — before anything reads its output, not just physically near the similar Reddit code. Verified this time by running the complete, actual function (not a simplified stand-in) against both a real Yahoo News article (confirmed no error, correct title/source) and the original Instagram post (confirmed no regression — same author/caption/comment-count results as `v0.2.17`).
 
 ## [0.2.17] - 2026-08-06
 
