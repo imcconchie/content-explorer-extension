@@ -1322,27 +1322,43 @@ function extractPageMetadata() {
   // sponsorship apart from an ad unit that says the word "sponsored".
   const YE_AD_BLOCK_RE = /\b(sponsored\s*(content|by)|advertisement|promoted\s*content|paid\s*content|adchoices)\b/i;
   const YE_AD_CONTAINER_SELECTOR = '[aria-label*="advertisement" i], [aria-label*="sponsored" i], [class*="sponsor" i], [class*="advert" i], [class*="promoted" i], [id*="taboola" i], [id*="outbrain" i], [id*="div-gpt-ad"]';
+  // Platform-specific captures (video caption / Reddit selftext / Instagram
+  // caption) are checked BEFORE the generic article/main scan below, not
+  // after — confirmed live that Instagram's own page has a `<main>` wrapper
+  // that the generic scan happily matches, pulling a stray unrelated string
+  // ("modem.works" — a suggested-account link, near enough) off the page
+  // instead of leaving bodyExcerpt empty. The old `if (isVideoPost &&
+  // !bodyExcerpt)`-style fallbacks only fired when the generic scan found
+  // NOTHING, which silently loses to any such false-positive match. On a
+  // page we've already identified as video/Reddit/Instagram, that specific
+  // capture is always the authoritative content — the generic scan should
+  // only run as a last resort for platforms with no dedicated extraction.
   let bodyExcerpt = "";
-  try {
-    const articleBody = document.querySelector('article, [role="article"], .article-body, .story-body, main');
-    if (articleBody) {
-      const blocks = articleBody.querySelectorAll('p, li, blockquote, h2, h3, h4');
-      const kept = [];
-      let total = 0;
-      for (const block of blocks) {
-        const t = (block.innerText || "").trim();
-        if (!t || YE_AD_BLOCK_RE.test(t)) continue;
-        if (block.closest(YE_AD_CONTAINER_SELECTOR)) continue;
-        kept.push(t);
-        total += t.length;
-        if (total >= 2500) break;
+  if (isVideoPost && videoCaption) {
+    bodyExcerpt = videoCaption.slice(0, 2500);
+  } else if (redditPostText) {
+    bodyExcerpt = redditPostText.slice(0, 2500);
+  } else if (instagramCaption) {
+    bodyExcerpt = instagramCaption.slice(0, 2500);
+  } else {
+    try {
+      const articleBody = document.querySelector('article, [role="article"], .article-body, .story-body, main');
+      if (articleBody) {
+        const blocks = articleBody.querySelectorAll('p, li, blockquote, h2, h3, h4');
+        const kept = [];
+        let total = 0;
+        for (const block of blocks) {
+          const t = (block.innerText || "").trim();
+          if (!t || YE_AD_BLOCK_RE.test(t)) continue;
+          if (block.closest(YE_AD_CONTAINER_SELECTOR)) continue;
+          kept.push(t);
+          total += t.length;
+          if (total >= 2500) break;
+        }
+        bodyExcerpt = kept.join(" ").slice(0, 2500);
       }
-      bodyExcerpt = kept.join(" ").slice(0, 2500);
-    }
-  } catch {}
-  if (isVideoPost && !bodyExcerpt) bodyExcerpt = videoCaption.slice(0, 2500);
-  if (redditPostText && !bodyExcerpt) bodyExcerpt = redditPostText.slice(0, 2500);
-  if (instagramCaption && !bodyExcerpt) bodyExcerpt = instagramCaption.slice(0, 2500);
+    } catch {}
+  }
 
   const description = (isVideoPost && videoCaption) ? videoCaption : (redditPostText || instagramCaption || ogDesc || "");
 

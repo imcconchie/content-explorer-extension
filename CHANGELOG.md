@@ -6,7 +6,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.19`.
+Nothing pending — `main` is caught up through `v0.2.20`.
+
+## [0.2.20] - 2026-08-13
+
+### Fixed
+- **`bodyExcerpt` could silently end up as junk on Instagram (and, structurally, any video/Reddit page) instead of the real caption/post text.** Found while verifying `v0.2.19` live against the real Instagram post used throughout this session: the actual query sent to Scout quoted `"modem.works"` (11 characters — almost certainly a stray suggested-account link) instead of the real caption, even though `instagramCaption` was captured correctly. Root cause: `bodyExcerpt`'s assembly ran the generic `article`/`main` DOM scan *first*, and only fell back to `videoCaption`/`redditPostText`/`instagramCaption` `if (!bodyExcerpt)` — i.e., only when that generic scan found literally nothing. Instagram's page has a `<main>` wrapper the scan happily matches, so it always "found something," and the real caption fallback never ran. Fixed by flipping the precedence: on a page already identified as video/Reddit/Instagram, the platform-specific capture is now checked first and used unconditionally when present; the generic scan only runs as a last resort for platforms with no dedicated extraction. Re-verified live end-to-end (same real extracted functions, not a simplified stand-in) against the same Instagram post — `bodyExcerpt` now holds the full real caption, and Scout's question includes it properly.
 
 ## [0.2.19] - 2026-08-13
 
