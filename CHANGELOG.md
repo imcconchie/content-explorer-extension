@@ -6,7 +6,16 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.21`.
+Nothing pending — `main` is caught up through `v0.2.22`.
+
+## [0.2.22] - 2026-08-13
+
+### Changed
+- **Reworked the Scout question template for Social/Post-mode pages per Iain's direction.** Comment/like counts dropped entirely — flagged as less relevant and stale the moment they're captured. In their place: post date (new — Instagram's date was previously parsed past and discarded; Reddit's comes from `shreddit-post`'s `created-timestamp` attribute; X/Twitter's from the syndication API's `created_at`, already fetched but unused until now), and the excerpt now takes at least the first 2 paragraphs (a new `firstParagraphs()` helper, up to 1200 chars) instead of a flat 600-char slice that could land mid-sentence. New template: `Tell me more about this <Platform> post from <Date> by <Author>. They say "<Post Content>" with people commenting things like "<Top Comment>" in response. <URL>` — each piece degrades gracefully when unavailable.
+
+### Added
+- **Top/first comment capture, where it's actually feasible.** Reddit: first `shreddit-comment` in DOM order (same "Best"-sorted default as the page itself) via its `[slot="comment"]` content — same custom-element family as the already-verified post-text selector, but this specific selector is NOT independently re-verified live (reddit.com became unreachable from this session's browser tooling partway through). X/Twitter: the no-auth syndication API has no reply/conversation content at all (confirmed live via a direct query — only `conversation_count`, no text) — captured instead via a passive DOM read of the tweet's own permalink page, where replies render server-side even logged out. Built against X's real, long-documented `data-testid="tweet"`/`data-testid="tweetText"` structure, but **not fully verified live**: this session's browser tooling returned a fundamentally different, `data-testid`-free markup shape for x.com (Tailwind-style classes, `itemprop` microdata, no React root) that looks like a bot-facing snapshot rather than the real hydrated app — needs a check against the real, authenticated extension. Instagram and TikTok comment text remain confirmed dead ends (Meta-internal JSON blob / hydration payload never populated) — no code change can fix either.
+- **"Current post" card preview (`v0.2.21`) updated to match** — comment count dropped, top comment (where captured) now shows as a quoted line under the excerpt.
 
 ## [0.2.21] - 2026-08-13
 

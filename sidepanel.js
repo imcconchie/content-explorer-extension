@@ -670,6 +670,17 @@ function extractPageMetadata() {
       || document.querySelector(`meta[name="${name}"]`);
     return el?.content?.trim() || "";
   }
+  // Normalizes whatever date shape a platform gives us (Instagram's own
+  // human-readable string, Reddit's ISO created-timestamp attribute) into a
+  // consistent "Month D, YYYY" format for Scout's question. Falls back to
+  // the raw string if it doesn't parse as a date at all, rather than
+  // dropping it.
+  function formatPostDate(raw) {
+    if (!raw) return null;
+    const d = new Date(raw);
+    if (isNaN(d.getTime())) return raw;
+    return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  }
   const h1Text = document.querySelector("h1")?.textContent?.trim();
   const hostname = window.location.hostname.replace("www.", "");
 
@@ -835,19 +846,42 @@ function extractPageMetadata() {
   // `author`'s computation isn't gated behind any hostname check. Confirmed
   // live. Declaring these before anything that reads them is what actually
   // matters, not proximity to the Reddit block.
-  let instagramCaption = "", instagramAuthor = "", instagramCommentCount = null;
+  let instagramCaption = "", instagramAuthor = "", instagramCommentCount = null, instagramDate = null;
   if (hostname === "instagram.com") {
     const ogDescRaw = document.querySelector('meta[property="og:description"]')?.content || "";
-    const m = /^[\d,]+\s+likes?,\s*([\d,]+)\s+comments?\s*-\s*(\S+)\s+on\s+.+?:\s*"([\s\S]*)"\.?\s*$/.exec(ogDescRaw);
+    // Date is now its own capturing group (was a discarded `.+?` — the regex
+    // matched past it without keeping it) so Scout's question can include
+    // "from <date>" instead of just author + caption.
+    const m = /^[\d,]+\s+likes?,\s*([\d,]+)\s+comments?\s*-\s*(\S+)\s+on\s+(.+?):\s*"([\s\S]*)"\.?\s*$/.exec(ogDescRaw);
     if (m) {
       instagramCommentCount = parseInt(m[1].replace(/,/g, ""), 10) || 0;
       instagramAuthor = m[2];
-      instagramCaption = m[3];
+      instagramDate = formatPostDate(m[3]);
+      instagramCaption = m[4];
     } else if (ogDescRaw) {
       // Format changed or this is some other page shape — fall back to the
       // raw meta content rather than capturing nothing.
       instagramCaption = ogDescRaw;
     }
+  }
+
+  // Reddit post text/author/date — same "declare and populate before the
+  // unconditional `author` line reads it" reasoning as the Instagram block
+  // above. `redditPostText` itself has no such ordering constraint (nothing
+  // upstream reads it), but author/date do, so all three are captured
+  // together here rather than splitting Reddit's logic across two places.
+  // `[slot="text-body"]` is confirmed live against a real post (r/whatisit)
+  // to match current markup; `.usertext-body .md` remains as an
+  // old.reddit.com fallback, not independently re-verified. author/
+  // created-timestamp are documented, long-standing shreddit-post
+  // attributes, not independently re-verified live for this specific use.
+  let redditPostText = "", redditAuthor = "", redditDate = null;
+  if (hostname === "reddit.com") {
+    const el = document.querySelector('shreddit-post [slot="text-body"], [data-post-click-location="text-body"], .usertext-body .md');
+    redditPostText = el?.textContent?.trim() || "";
+    const postEl = document.querySelector("shreddit-post");
+    redditAuthor = postEl?.getAttribute("author") || "";
+    redditDate = formatPostDate(postEl?.getAttribute("created-timestamp"));
   }
 
   const titleCandidates = [
@@ -901,7 +935,7 @@ function extractPageMetadata() {
   if (isVideoPost) source = videoPlatform; // overrides hostname fallback (e.g. "tiktok.com") with a clean platform name
   const author = getMeta("author") || getMeta("article:author")
     || document.querySelector('[rel="author"]')?.textContent?.trim()
-    || (isVideoPost ? videoCreator : "") || instagramAuthor || "";
+    || (isVideoPost ? videoCreator : "") || instagramAuthor || redditAuthor || "";
 
   let sharedUrl = null;
   if (isSocialMedia) {
@@ -922,17 +956,31 @@ function extractPageMetadata() {
     }
   }
 
-  // Reddit post body text — the generic bodyExcerpt scan further below
-  // targets article/story-body wrappers that Reddit's own post pages don't
-  // have, so a text post's actual selftext was being silently dropped
-  // (thumbnail/link posts have no body text to capture either way). Confirmed
-  // live against a real post (r/whatisit) that the shreddit-web-component
-  // selector matches current markup; .usertext-body .md remains as a
-  // fallback for old.reddit.com, not independently re-verified.
-  let redditPostText = "";
+  // Top/first comment — real signal for "what are people saying about this"
+  // that a bare post/tweet alone doesn't carry. Reddit sorts top-level
+  // comments by "Best" by default, so the first shreddit-comment in DOM
+  // order is the top-sorted one. X/Twitter has no equivalent in its
+  // no-auth syndication API (confirmed live: a direct query against
+  // cdn.syndication.twimg.com/tweet-result only returns conversation_count,
+  // no reply text at all) so this has to be a passive DOM read of the
+  // tweet's own permalink page instead — replies render below the main
+  // tweet there even logged out. Instagram/TikTok comment text were both
+  // already investigated and ruled out (Instagram: buried in a
+  // Meta-internal require()-wrapped BigPipe JSON blob with no stable
+  // field path; TikTok: the hydration payload's comments field is always
+  // empty and no comment-fetch request fires without a manual click) —
+  // no code change here can fix either, so both stay empty.
+  let topComment = "";
   if (hostname === "reddit.com") {
-    const el = document.querySelector('shreddit-post [slot="text-body"], [data-post-click-location="text-body"], .usertext-body .md');
-    redditPostText = el?.textContent?.trim() || "";
+    const el = document.querySelector('shreddit-comment [slot="comment"], .commentarea .comment .usertext-body .md');
+    topComment = el?.textContent?.trim() || "";
+  } else if (hostname === "x.com" || hostname === "twitter.com") {
+    // First article is the tweet itself; replies follow in display order.
+    const articles = document.querySelectorAll('article[data-testid="tweet"], article');
+    for (let i = 1; i < articles.length; i++) {
+      const t = articles[i].querySelector('[data-testid="tweetText"]')?.textContent?.trim();
+      if (t) { topComment = t; break; }
+    }
   }
 
   let isPaywalled = false;
@@ -1362,7 +1410,11 @@ function extractPageMetadata() {
 
   const description = (isVideoPost && videoCaption) ? videoCaption : (redditPostText || instagramCaption || ogDesc || "");
 
-  return { title, titleCandidates, description, bodyExcerpt, url: window.location.href, source, author, isPaywalled, isMetered, sharedUrl, isSocialMedia, isPostBased, isPodcast, isPodcastShow, podcastShowName: podcastShowName || null, podcastGuests, commentCount, commentCountFound, isVideoPost, videoPlatform, videoCreator, videoUploadDate, videoHashtags, videoStats, videoDuration, videoTopics };
+  // X/Twitter's post date comes later, from enrichSocialPostMetadata's async
+  // syndication-API fetch (background.js) — it can't be read passively here.
+  const postDate = instagramDate || redditDate || null;
+
+  return { title, titleCandidates, description, bodyExcerpt, url: window.location.href, source, author, isPaywalled, isMetered, sharedUrl, isSocialMedia, isPostBased, isPodcast, isPodcastShow, podcastShowName: podcastShowName || null, podcastGuests, commentCount, commentCountFound, isVideoPost, videoPlatform, videoCreator, videoUploadDate, videoHashtags, videoStats, videoDuration, videoTopics, postDate, topComment };
 }
 
 // Enriches a Social/Post-mode metadata object in place with real content a
@@ -1386,6 +1438,29 @@ function extractPageMetadata() {
 //    supplementary description rather than discarded outright, since a
 //    poster's own commentary can carry real signal too (e.g. "wild that
 //    $NVDA did this" quoting a chart) — folds both into entity detection.
+// Same normalization as extractPageMetadata's own formatPostDate (that one
+// runs injected into the page and can't be shared across the boundary) —
+// used here for X/Twitter's createdAt, which only arrives via this async
+// syndication-API fetch, not the passive DOM read.
+function formatPostDate(raw) {
+  if (!raw) return null;
+  const d = new Date(raw);
+  if (isNaN(d.getTime())) return raw;
+  return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+}
+
+// Takes at least the first `minParagraphs` paragraphs (split on blank
+// lines) rather than a flat character slice, which was landing mid-sentence
+// on longer captions. Falls back to a flat slice when the text has no
+// paragraph breaks at all (typical for shorter Reddit/X posts) — there's
+// nothing more to include either way in that case.
+function firstParagraphs(text, minParagraphs, maxLen) {
+  if (!text) return "";
+  const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  if (paragraphs.length <= 1) return text.slice(0, maxLen);
+  return paragraphs.slice(0, minParagraphs).join("\n\n").slice(0, maxLen);
+}
+
 async function enrichSocialPostMetadata(metadata, pageUrl) {
   try {
     const host = new URL(pageUrl).hostname.replace("www.", "");
@@ -1398,6 +1473,7 @@ async function enrichSocialPostMetadata(metadata, pageUrl) {
           metadata.bodyExcerpt = tweet.text.slice(0, 2500);
           metadata.title = tweet.text.split("\n")[0].slice(0, 150);
           if (!metadata.author && tweet.authorName) metadata.author = tweet.authorName;
+          if (tweet.createdAt) metadata.postDate = formatPostDate(tweet.createdAt);
         }
       }
     }
@@ -1679,8 +1755,9 @@ async function init() {
     ? {
         platform: metadata.source || "",
         author: metadata.author || "",
-        excerpt: (metadata.bodyExcerpt || metadata.description || "").slice(0, 600),
-        commentCount: metadata.commentCountFound ? metadata.commentCount : null,
+        date: metadata.postDate || null,
+        excerpt: firstParagraphs(metadata.bodyExcerpt || metadata.description || "", 2, 1200),
+        firstComment: metadata.topComment ? metadata.topComment.slice(0, 300) : "",
       }
     : null;
 
@@ -2466,14 +2543,16 @@ function showArticleInfo(metadata) {
   // only way to tell what content had really been captured was to open
   // Scout's full answer and read its own restated question back. Sourced
   // from the same fields buildScoutQuestion()'s currentPostContext branch
-  // uses (bodyExcerpt/description, commentCount), so what's shown here is
-  // exactly what Scout gets, not a separate approximation.
-  const rawPostExcerpt = metadata.bodyExcerpt || metadata.description || "";
-  const postContextPreview = (metadata.isPostBased && (metadata.commentCountFound || rawPostExcerpt))
+  // uses (bodyExcerpt/description, topComment), so what's shown here is
+  // exactly what Scout gets, not a separate approximation. Comment/like
+  // counts are deliberately NOT shown here \u2014 dropped from the Scout query
+  // itself since they're less relevant and go stale immediately.
+  const rawPostExcerpt = firstParagraphs(metadata.bodyExcerpt || metadata.description || "", 2, 1200);
+  const postContextPreview = (metadata.isPostBased && (rawPostExcerpt || metadata.topComment))
     ? `
       <div class="post-context-preview" title="What gets sent to Scout">
-        ${metadata.commentCountFound ? `<span class="post-context-comments">${metadata.commentCount} comment${metadata.commentCount === 1 ? "" : "s"}</span>` : ""}
-        ${rawPostExcerpt ? `<span class="post-context-excerpt">${escapeHtml(rawPostExcerpt.slice(0, 160))}${rawPostExcerpt.length > 160 ? "\u2026" : ""}</span>` : ""}
+        ${rawPostExcerpt ? `<span class="post-context-excerpt">${escapeHtml(rawPostExcerpt.slice(0, 200))}${rawPostExcerpt.length > 200 ? "\u2026" : ""}</span>` : ""}
+        ${metadata.topComment ? `<span class="post-context-comment">\u201c${escapeHtml(metadata.topComment.slice(0, 140))}${metadata.topComment.length > 140 ? "\u2026" : ""}\u201d</span>` : ""}
       </div>
     `
     : "";
@@ -4551,13 +4630,19 @@ function buildScoutQuestion(title, pageUrl) {
   // only the caption's truncated first-line "title" and the page URL, which
   // for a long caption can read as barely more than the URL alone.
   if (currentPostContext && (currentPostContext.excerpt || clean)) {
-    const { platform, author, excerpt, commentCount } = currentPostContext;
-    const who = author ? ` by ${author}` : "";
-    const commentsPart = commentCount != null ? `, ${commentCount} comments` : "";
-    const bodyPart = excerpt ? ` "${excerpt}"` : clean ? ` "${clean}"` : "";
-    const urlPart = pageUrl ? `: ${pageUrl}` : "";
+    // Comment/like counts were dropped from this template on purpose — Iain
+    // flagged they're less relevant to Scout and go stale immediately (a
+    // count from the moment of capture, not from whenever Scout's answer is
+    // actually read). A real top comment (see topComment/firstComment below)
+    // is a better signal than a bare count, where it's capturable at all.
+    const { platform, author, date, excerpt, firstComment } = currentPostContext;
     const platformPart = platform ? ` ${platform}` : "";
-    return `Tell me more about this${platformPart} post${who}${commentsPart}${bodyPart}${urlPart}`;
+    const datePart = date ? ` from ${date}` : "";
+    const who = author ? ` by ${author}` : "";
+    const content = excerpt || clean;
+    const commentClause = firstComment ? ` with people commenting things like "${firstComment}" in response.` : ".";
+    const urlPart = pageUrl ? ` ${pageUrl}` : "";
+    return `Tell me more about this${platformPart} post${datePart}${who}. They say "${content}"${commentClause}${urlPart}`;
   }
 
   if (clean && pageUrl) return `Tell me more about ${clean}: ${pageUrl}`;
