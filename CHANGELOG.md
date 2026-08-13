@@ -6,7 +6,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.22`.
+Nothing pending — `main` is caught up through `v0.2.23`.
+
+## [0.2.23] - 2026-08-13
+
+### Fixed
+- **The current post could show up as its own "Other Results" duplicate.** Iain caught this on a real Instagram post — the exact post he was viewing was also listed as an Instagram search result underneath. `showResults()`'s current-URL exclusion filter (`cleanUrl()`) already had a comment claiming it "handles www vs non-www," but never actually implemented that — it compared raw `hostname + pathname` with no www-stripping. When the tab URL and the version indexed by Yahoo's search differ only by a `www.` prefix (common — sites often canonicalize one way while the browser shows the other), the comparison came out unequal and the exclusion silently missed. Fixed by stripping a leading `www.` from both sides before comparing, matching what the existing comment already claimed.
 
 ## [0.2.22] - 2026-08-13
 

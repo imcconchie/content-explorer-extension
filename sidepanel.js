@@ -2970,10 +2970,16 @@ function showResults(results, currentSource, pageUrl, videoResults) {
   // Filter out the current page URL — no point showing "go deeper" on the
   // article you're already reading. Use hostname+pathname for robust comparison
   // (handles www vs non-www, trailing slashes, query param differences).
+  //
+  // The www-stripping this comment describes was never actually implemented —
+  // found live on a real Instagram post, where the exact post being viewed
+  // (at https://www.instagram.com/...) still showed up in "Other Results"
+  // because Yahoo's search index had it under the bare instagram.com/... form
+  // (no www), so the two hostnames compared unequal and the exclusion missed.
   function cleanUrl(url) {
     try {
       const u = new URL(url);
-      return (u.hostname + u.pathname).toLowerCase().replace(/\/$/, "");
+      return (u.hostname.replace(/^www\./, "") + u.pathname).toLowerCase().replace(/\/$/, "");
     } catch { return url.split("?")[0].split(";")[0].replace(/\/$/, ""); }
   }
   const currentClean = pageUrl ? cleanUrl(pageUrl) : "";
