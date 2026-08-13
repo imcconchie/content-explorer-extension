@@ -6,7 +6,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versions
 
 ## [Unreleased]
 
-Nothing pending — `main` is caught up through `v0.2.20`.
+Nothing pending — `main` is caught up through `v0.2.21`.
+
+## [0.2.21] - 2026-08-13
+
+### Added
+- **"Current post" card now previews what actually gets sent to Scout, for Social/Post-mode pages.** Requested directly by Iain after a round of Instagram testing where the only way to check what content had really been captured was to open Scout's full answer and read its own restated question back. `showArticleInfo()` now shows the found comment count and a 3-line-clamped excerpt preview, sourced from the exact same `bodyExcerpt`/`description`/`commentCount` fields `buildScoutQuestion()`'s `currentPostContext` branch uses — what's shown is what Scout gets, not a separate approximation. Only renders when there's something real to show (post-based page with a found comment count or captured excerpt); no change to the card on regular articles/videos/podcasts.
 
 ## [0.2.20] - 2026-08-13
 

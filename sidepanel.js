@@ -2461,6 +2461,23 @@ function showArticleInfo(metadata) {
 
   const favicon = `<img class="source-favicon" src="${faviconUrl(displaySource)}" alt="" width="12" height="12" data-favicon>`;
 
+  // Preview of what actually gets sent to Scout for Social/Post-mode pages \u2014
+  // Iain asked for this directly after a round of Instagram testing where the
+  // only way to tell what content had really been captured was to open
+  // Scout's full answer and read its own restated question back. Sourced
+  // from the same fields buildScoutQuestion()'s currentPostContext branch
+  // uses (bodyExcerpt/description, commentCount), so what's shown here is
+  // exactly what Scout gets, not a separate approximation.
+  const rawPostExcerpt = metadata.bodyExcerpt || metadata.description || "";
+  const postContextPreview = (metadata.isPostBased && (metadata.commentCountFound || rawPostExcerpt))
+    ? `
+      <div class="post-context-preview" title="What gets sent to Scout">
+        ${metadata.commentCountFound ? `<span class="post-context-comments">${metadata.commentCount} comment${metadata.commentCount === 1 ? "" : "s"}</span>` : ""}
+        ${rawPostExcerpt ? `<span class="post-context-excerpt">${escapeHtml(rawPostExcerpt.slice(0, 160))}${rawPostExcerpt.length > 160 ? "\u2026" : ""}</span>` : ""}
+      </div>
+    `
+    : "";
+
   div.innerHTML = `
     <div class="card-header">
       <span class="label">${label}</span>
@@ -2471,6 +2488,7 @@ function showArticleInfo(metadata) {
       ${favicon}
       <span>${escapeHtml(displaySource)}${metadata.author ? " \u00B7 " + escapeHtml(metadata.author) : ""}</span>
     </div>
+    ${postContextPreview}
   `;
   contentEl.appendChild(div);
   syncCardHeight();
